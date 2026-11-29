@@ -62,7 +62,8 @@ fn configured_root(rules: &'static [HighlightRule<'static>]) -> (WastLanguage, E
         wast_language().with_node_props(&[property.add(|row| row.is_top().then_some(true))]);
     let root = parser.node_types().find(|row| row.is_top()).unwrap();
     let layer = highlight_layer(HighlightLayer::Active(
-        HighlightStyle::define(rules).with_wast_node_type_scope(root),
+        HighlightStyle::define(rules)
+            .with_language_node_type_scope(NativeLanguage::Wast.highlight_id(), root),
     ));
     (parser, layer)
 }

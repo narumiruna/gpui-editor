@@ -16,7 +16,9 @@ use gpui_editor_codemirror::{
         FoldPlaceholderConfig, code_folding_with_placeholders, fold_effect, fold_gutter,
         fold_service, folded_ranges,
     },
-    language_data::{LANGUAGES, LanguageDescription, json_extension, lezer_extension},
+    language_data::{
+        CatalogLanguageExt, LANGUAGES, LanguageDescription, json_extension, lezer_extension,
+    },
     lint::{Diagnostic, lint_gutter, set_diagnostics_effect},
     setup::basic_setup,
     theme_one_dark::one_dark_theme,

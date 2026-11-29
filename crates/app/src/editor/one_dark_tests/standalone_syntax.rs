@@ -268,11 +268,11 @@ fn standalone_layers_use_verified_json_scope_and_keep_syntect_fallback(cx: &mut 
     });
     let number = SOURCE.find("42").unwrap();
     let gap = 1..2;
-    let json = SCOPED.with_native_scope(NativeLanguage::Json);
+    let json = SCOPED.with_language_scope(NativeLanguage::Json.highlight_id());
     for (path, style, number_color, underlined_gap) in [
         (
             "data.json",
-            Some(SCOPED.with_native_scope(NativeLanguage::Rust)),
+            Some(SCOPED.with_language_scope(NativeLanguage::Rust.highlight_id())),
             0x9a3412,
             false,
         ),

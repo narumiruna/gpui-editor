@@ -390,7 +390,7 @@ fn review_uses_reconfigured_fence_parsers_and_native_scope_without_styling_prefi
         },
     )];
     let layers = highlight_layer(HighlightLayer::Active(
-        HighlightStyle::define(RULES).with_native_scope(NativeLanguage::Python),
+        HighlightStyle::define(RULES).with_language_scope(NativeLanguage::Python.highlight_id()),
     ));
     let parser = Compartment::new();
     let saved = "---\n```py\nname = \"front matter\"\n```\n---\n\n> ~~~personal opts\n> name = \"字\"\n> ~~~\n\n~~~unrecognized\nname = \"unknown\"\n~~~\n\n    name = \"indented\"\n";
@@ -543,7 +543,7 @@ fn review_refreshes_deferred_fence_paint_without_replacing_rows(cx: &mut TestApp
         },
     );
     let layers = highlight_layer(HighlightLayer::Active(
-        HighlightStyle::define(RULES).with_native_scope(NativeLanguage::Json),
+        HighlightStyle::define(RULES).with_language_scope(NativeLanguage::Json.highlight_id()),
     ));
     let saved = format!(
         "🐱\r\n\r\n```lazy\r\n[\"shared\"]\r\n```\r\n\r\n> ~~~lazy opts\r\n> [\"字\"]\r\n> ~~~\r\n\r\n{}",
@@ -675,8 +675,10 @@ fn review_uses_configured_wast_without_recovering_an_invalid_saved_fence(cx: &mu
         .with_node_props(&[prop.add(|row| row.is_top().then_some(true))])
         .configure(Some(true), None);
     let layer = highlight_layer(HighlightLayer::Active(
-        HighlightStyle::define(RULES)
-            .with_wast_node_type_scope(parser.node_types().find(|row| row.is_top()).unwrap()),
+        HighlightStyle::define(RULES).with_language_node_type_scope(
+            NativeLanguage::Wast.highlight_id(),
+            parser.node_types().find(|row| row.is_top()).unwrap(),
+        ),
     ));
     let source_parser = markdown_with_parser(
         MarkdownConfig::default(),

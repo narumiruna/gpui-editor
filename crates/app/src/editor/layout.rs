@@ -2535,7 +2535,7 @@ mod tests {
         };
         let layers = [HighlightLayer::Active(
             HighlightStyle::define(&[])
-                .with_native_scope(NativeLanguage::Css)
+                .with_language_scope(NativeLanguage::Css.highlight_id())
                 .with_all(underline),
         )];
         let highlights = code_highlights(&document, spans, |tags, scope| {

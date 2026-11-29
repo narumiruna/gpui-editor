@@ -433,7 +433,7 @@ fn scoped_all_covers_json_gaps_in_draft_and_preview(cx: &mut TestAppContext) {
         italic: false,
         text_decoration: Some(TextDecoration::Underline),
     })
-    .with_native_scope(NativeLanguage::Json)
+    .with_language_scope(NativeLanguage::Json.highlight_id())
     .with_theme(HighlightTheme::Dark);
     const SEPARATOR_RESET: HighlightStyle<'static> = HighlightStyle::define(&[HighlightRule::new(
         &[HighlightSelector::new("separator")],
@@ -448,7 +448,7 @@ fn scoped_all_covers_json_gaps_in_draft_and_preview(cx: &mut TestAppContext) {
         no_decoration: true,
         ..HighlightResets::NONE
     })])
-    .with_native_scope(NativeLanguage::Json);
+    .with_language_scope(NativeLanguage::Json.highlight_id());
 
     let source = format!("```json\r\n{BODY}\r\n```\r\n\r\n```json\r\n{BODY}\r\n```\r\n");
     let config = Compartment::new();
@@ -510,7 +510,7 @@ fn scoped_all_covers_json_gaps_in_draft_and_preview(cx: &mut TestAppContext) {
             Extension::group([
                 one_dark(),
                 highlight_layer(HighlightLayer::Active(
-                    AUX.with_native_scope(NativeLanguage::Css),
+                    AUX.with_language_scope(NativeLanguage::Css.highlight_id()),
                 )),
             ]),
             IVORY,
@@ -608,7 +608,7 @@ fn gap_decorations_stay_separate_from_folds_atoms_and_composition(cx: &mut TestA
     let config = Compartment::new();
     let (editor, cx) = cx.add_window_view(|window, cx| {
         let style = HighlightStyle::define(&[])
-            .with_native_scope(NativeLanguage::Json)
+            .with_language_scope(NativeLanguage::Json.highlight_id())
             .with_all(HighlightProperties {
                 text_decoration: Some(TextDecoration::Underline),
                 ..Default::default()
@@ -728,15 +728,16 @@ fn wast_root_scopes_style_stock_draft_and_preview(cx: &mut TestAppContext) {
     let root_layer = highlight_layer(HighlightLayer::Active(
         HighlightStyle::define(&[])
             .with_all(fill(GAP))
-            .with_wast_node_type_scope(root),
+            .with_language_node_type_scope(NativeLanguage::Wast.highlight_id(), root),
     ));
     let miss_layer = highlight_layer(HighlightLayer::Active(
         HighlightStyle::define(&[])
             .with_all(fill(WRONG))
-            .with_wast_node_type_scope(wrong_root),
+            .with_language_node_type_scope(NativeLanguage::Wast.highlight_id(), wrong_root),
     ));
     let facet_layer = highlight_layer(HighlightLayer::Active(
-        HighlightStyle::define(RULES).with_wast_facet_scope(other.data_facet()),
+        HighlightStyle::define(RULES)
+            .with_language_facet_scope(NativeLanguage::Wast.highlight_id(), other.data_facet()),
     ));
     let source =
         format!("```wat\r\n{BODY}\r\n```\r\n\r\n```wast\r\n{BODY}\r\n```\r\n\r\nProse {BODY}\r\n");
@@ -903,16 +904,16 @@ fn native_scopes_color_html_and_mounted_css_in_drafts_and_previews(cx: &mut Test
     );
 
     let css_layer = highlight_layer(HighlightLayer::Active(
-        HighlightStyle::define(CSS_RULE).with_native_scope(NativeLanguage::Css),
+        HighlightStyle::define(CSS_RULE).with_language_scope(NativeLanguage::Css.highlight_id()),
     ));
     let html_layer = highlight_layer(HighlightLayer::Active(
-        HighlightStyle::define(HTML_RULE).with_native_scope(NativeLanguage::Html),
+        HighlightStyle::define(HTML_RULE).with_language_scope(NativeLanguage::Html.highlight_id()),
     ));
     let unscoped = highlight_layer(HighlightLayer::Active(HighlightStyle::define(
         UNSCOPED_RULE,
     )));
     let wrong = highlight_layer(HighlightLayer::Active(
-        HighlightStyle::define(WRONG_RULE).with_native_scope(NativeLanguage::Json),
+        HighlightStyle::define(WRONG_RULE).with_language_scope(NativeLanguage::Json.highlight_id()),
     ));
 
     for (extension, css_color, html_color) in [

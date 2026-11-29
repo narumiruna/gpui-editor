@@ -94,7 +94,7 @@ fn preview_fallback_reconfigures_without_changing_markdown_or_layout(cx: &mut Te
             "Active scope miss",
             Extension::group([
                 highlight_layer(HighlightLayer::Active(
-                    STRING_STYLE.with_native_scope(NativeLanguage::Css),
+                    STRING_STYLE.with_language_scope(NativeLanguage::Css.highlight_id()),
                 )),
                 fallback.clone(),
             ]),
@@ -105,7 +105,7 @@ fn preview_fallback_reconfigures_without_changing_markdown_or_layout(cx: &mut Te
         (
             "Active scope match",
             highlight_layer(HighlightLayer::Active(
-                STRING_STYLE.with_native_scope(NativeLanguage::Json),
+                STRING_STYLE.with_language_scope(NativeLanguage::Json.highlight_id()),
             )),
             CUSTOM_STRING,
             LIGHT_TEXT,

@@ -28,7 +28,7 @@ static LOAD_DESCRIPTION: LanguageDescription = LanguageDescription {
 
 fn string_color(language: NativeLanguage, rules: &'static [HighlightRule<'static>]) -> Extension {
     highlight_layer(HighlightLayer::Active(
-        HighlightStyle::define(rules).with_native_scope(language),
+        HighlightStyle::define(rules).with_language_scope(language.highlight_id()),
     ))
 }
 
