@@ -942,9 +942,9 @@ dependencies = [
 
 [[package]]
 name = "codemirror-rs"
-version = "0.0.0"
+version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1a0aaa2821421e1162a86235b8ba391e9d726f4297f9e036a050f6578b19e582"
+checksum = "929453b4da85ba021b383eff4b04d5a2df16d3e5152c3162b432bd571fd57655"
 dependencies = [
  "futures-util",
  "pulldown-cmark",
