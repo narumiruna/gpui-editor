@@ -141,6 +141,40 @@ fn block_editing_saves_a_code_draft_and_reopens_the_preview(app: &mut TestAppCon
     }
 }
 
+#[gpui::test]
+fn block_editing_exits_an_end_of_file_code_draft_with_enter(app: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let path = fixture.document("note.md", "");
+    let (shell, cx) = open_fixture(app, &fixture);
+    let editor = current(cx, &shell);
+    cx.simulate_input("```");
+    cx.simulate_input("let x = 1;");
+    cx.simulate_keystrokes("enter");
+    let draft = "```\nlet x = 1;\n\n```";
+    cx.update(|_, cx| assert_eq!(editor.read(cx).source(), draft));
+    let draft_selection = selection(cx, &editor);
+    assert_source_frame(cx, &editor, true);
+
+    cx.simulate_keystrokes("enter");
+    assert_code_preview(cx, &editor, 0);
+    cx.simulate_keystrokes("secondary-z");
+    cx.update(|_, cx| assert_eq!(editor.read(cx).source(), draft));
+    assert_eq!(selection(cx, &editor), draft_selection);
+    assert_source_frame(cx, &editor, true);
+    cx.simulate_keystrokes("secondary-shift-z");
+    assert_code_preview(cx, &editor, 0);
+    cx.simulate_input("下一步");
+    let expected = "```\nlet x = 1;\n```\n\n下一步";
+    cx.update(|_, cx| assert_eq!(editor.read(cx).source(), expected));
+    assert_eq!(fs::read(&path).unwrap(), b"");
+
+    cx.simulate_keystrokes("secondary-s");
+    cx.run_until_parked();
+    assert_eq!(fs::read(&path).unwrap(), expected.as_bytes());
+    let reopened = reopen(cx, &shell, expected);
+    assert_code_preview(cx, &reopened, 0);
+}
+
 fn assert_formula_preview(
     cx: &mut VisualTestContext,
     editor: &Entity<Editor>,

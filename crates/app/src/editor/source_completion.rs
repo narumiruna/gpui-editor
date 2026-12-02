@@ -1199,6 +1199,64 @@ mod tests {
     }
 
     #[gpui::test]
+    fn enter_accepts_completion_before_leaving_a_code_block(cx: &mut TestAppContext) {
+        use gpui_editor_codemirror::autocomplete::session::CompletionItem;
+
+        let draft = "```css\np {\n```";
+        let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(draft.into(), window, cx));
+        cx.update(|window, cx| {
+            bind_keys(cx);
+            editor.update(cx, |editor, cx| {
+                activate_draft(editor, draft.find('{').unwrap() + 1, window, cx);
+            });
+        });
+        cx.simulate_keystrokes("enter");
+        let (clock, expected) = cx.update(|_, cx| {
+            let clock = cx.background_executor().clone();
+            let expected = editor.update(cx, |editor, _| {
+                assert!(editor.code_exit.is_some());
+                let head = editor.cursor();
+                let (scope, language) = editor.completion_scope().unwrap();
+                let mut session = CompletionSession::new(
+                    editor.view.state(),
+                    CompletionConfig::default(),
+                    [SOURCE],
+                );
+                session.start_completion(Duration::ZERO);
+                let now = Duration::from_millis(50);
+                let query = session.take_queries(now).pop().unwrap();
+                let item = CompletionItem::new("color");
+                session
+                    .finish_query(&query, Some(SourceResult::new(head, vec![item])), now)
+                    .unwrap();
+                editor.completion = Some(SourceCompletion {
+                    session,
+                    scope,
+                    language,
+                    schema: SourceSchema::Stock,
+                    popup_id: Rc::new(()),
+                    revision: editor.view.revision(),
+                    head,
+                    started: clock.now(),
+                    timer: None,
+                });
+                let mut expected = editor.source().to_owned();
+                expected.insert_str(head, "color");
+                expected
+            });
+            (clock, expected)
+        });
+        clock.advance_clock(Duration::from_millis(125));
+        cx.simulate_keystrokes("enter");
+        cx.update(|_, cx| {
+            let editor = editor.read(cx);
+            assert_eq!(editor.source(), expected);
+            assert!(editor.active.is_some());
+            assert!(editor.code_exit.is_none());
+        });
+    }
+
+    #[gpui::test]
     fn a_picked_completion_restarts_queries_only_if_the_filter_preserves_it(
         cx: &mut TestAppContext,
     ) {
