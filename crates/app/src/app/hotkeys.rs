@@ -178,8 +178,7 @@ fn parse(key: &str) -> Result<String, &'static str> {
     Ok(key)
 }
 
-fn label(key: &str) -> String {
-    let chord = Keystroke::parse(key).expect("validated shortcut");
+pub(super) fn shortcut_label(chord: &Keystroke) -> String {
     let mut label = String::new();
     if chord.modifiers.platform {
         label.push_str(if cfg!(target_os = "macos") {
@@ -354,7 +353,9 @@ impl Shell {
                 let text = if recording {
                     "Press a shortcut…".into()
                 } else {
-                    label(&state.bindings.0[index])
+                    shortcut_label(
+                        &Keystroke::parse(&state.bindings.0[index]).expect("validated shortcut"),
+                    )
                 };
                 div()
                     .flex()

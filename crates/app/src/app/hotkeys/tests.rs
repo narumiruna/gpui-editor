@@ -138,6 +138,7 @@ fn reserved_shortcuts_are_checked_after_normalization() {
 fn validation_and_labels_use_the_native_primary_modifier() {
     let key = parse("alt-secondary-shift-l").unwrap();
     assert_eq!(key, normalize("alt-secondary-shift-l"));
+    let label = |key| shortcut_label(&Keystroke::parse(key).unwrap());
     if cfg!(target_os = "macos") {
         assert_eq!(label(&key), "Cmd+Option+Shift+L");
         assert!(parse("ctrl-l").is_err());
