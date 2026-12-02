@@ -1,10 +1,11 @@
 //! Modal command search. Commands reuse the shell's normal operation guards.
 
-use gpui::{App, Context, Entity, FocusHandle, Subscription, Window, div, prelude::*, px};
+use gpui::{Action, App, Context, Entity, FocusHandle, Subscription, Window, div, prelude::*, px};
 
 use super::{
-    Intent, Shell,
+    ChooseFolder, Intent, NewDocument, SaveDocument, Shell, ToggleSidebar,
     developer::{PaletteInput, TextField},
+    hotkeys::shortcut_label,
     window_chrome::TOP_ROW_HEIGHT,
 };
 use crate::theme::Theme;
@@ -49,6 +50,17 @@ impl Command {
             Self::Save => "palette-save",
             Self::ToggleSidebar => "palette-toggle-sidebar",
         }
+    }
+
+    fn shortcut(self, window: &Window) -> Option<String> {
+        let action: &dyn Action = match self {
+            Self::OpenFolder => &ChooseFolder,
+            Self::NewNote => &NewDocument,
+            Self::Save => &SaveDocument,
+            Self::ToggleSidebar => &ToggleSidebar,
+        };
+        let binding = window.highest_precedence_binding_for_action(action)?;
+        Some(shortcut_label(binding.keystrokes().first()?.inner()))
     }
 
     fn enabled(self, shell: &Shell) -> bool {
@@ -190,7 +202,7 @@ impl Shell {
     pub(super) fn palette_layer(
         &self,
         theme: Theme,
-        _window: &mut Window,
+        window: &Window,
         cx: &Context<Self>,
     ) -> Option<impl IntoElement> {
         let palette = self.palette.as_ref()?;
@@ -251,6 +263,8 @@ impl Shell {
                                 .min_h(px(30.))
                                 .flex()
                                 .items_center()
+                                .justify_between()
+                                .gap_2()
                                 .rounded_md()
                                 .when(selected == Some(command), |row| {
                                     row.bg(theme.selected).text_color(theme.accent)
@@ -263,7 +277,17 @@ impl Shell {
                                             shell.run_palette_command(command, window, cx);
                                         }))
                                 })
-                                .child(command.label())
+                                .child(div().min_w_0().truncate().child(command.label()))
+                                .when_some(command.shortcut(window), |row, shortcut| {
+                                    row.child(
+                                        div()
+                                            .debug_selector(|| shortcut.clone())
+                                            .flex_none()
+                                            .text_xs()
+                                            .text_color(theme.muted)
+                                            .child(shortcut),
+                                    )
+                                })
                         })),
                 ),
         )
@@ -272,9 +296,39 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use gpui::{Focusable as _, Modifiers, TestAppContext};
+    use gpui::{Focusable as _, KeyBinding, Modifiers, TestAppContext};
 
     use super::*;
+    use crate::app::hotkeys::Bindings;
+
+    #[gpui::test]
+    fn command_palette_aligns_current_shortcuts_on_the_right(cx: &mut TestAppContext) {
+        let (_, cx) = cx.add_window_view(Shell::new);
+        cx.update(|_, cx| Bindings::default().bind(cx));
+        cx.simulate_keystrokes("secondary-p");
+
+        let (defaults, custom) = if cfg!(target_os = "macos") {
+            (["Cmd+O", "Cmd+N", "Cmd+S", "Cmd+/"], "Cmd+Option+L")
+        } else {
+            (["Ctrl+O", "Ctrl+N", "Ctrl+S", "Ctrl+/"], "Ctrl+Alt+L")
+        };
+        let right = cx.debug_bounds(defaults[0]).unwrap().right();
+        for (command, label) in Command::ALL.into_iter().zip(defaults) {
+            let row = cx.debug_bounds(command.id()).unwrap();
+            let shortcut = cx.debug_bounds(label).unwrap();
+            assert!(shortcut.left() > row.center().x);
+            assert!(shortcut.right() < row.right());
+            assert_eq!(shortcut.right(), right);
+        }
+
+        cx.simulate_keystrokes("escape");
+        cx.update(|_, cx| {
+            cx.bind_keys([KeyBinding::new("alt-secondary-l", ToggleSidebar, None)]);
+        });
+        cx.simulate_keystrokes("secondary-p");
+        assert_eq!(cx.debug_bounds(custom).unwrap().right(), right);
+        assert!(cx.debug_bounds(defaults[3]).is_none());
+    }
 
     #[gpui::test]
     fn clicking_disabled_save_keeps_palette_focus_then_new_note_runs(cx: &mut TestAppContext) {
