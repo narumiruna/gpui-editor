@@ -564,18 +564,29 @@ impl Editor {
         }
     }
 
-    fn preview_display_formula(&mut self, cx: &mut Context<Self>) -> bool {
+    fn preview_source_block(&mut self, cx: &mut Context<Self>) -> bool {
         if !self.input_enabled || self.view.state().read_only() || self.is_composing() {
             return false;
         }
-        let Some(formula) = self.active.as_ref().filter(|section| {
-            section.kind == SectionKind::DisplayMath
-                && section.content.end < section.source.end
+        let Some(block) = self.active.as_ref().filter(|section| {
+            matches!(
+                section.kind,
+                SectionKind::DisplayMath | SectionKind::FrontMatter | SectionKind::Mermaid
+            ) && section.content.end < section.source.end
                 && self.source().is_char_boundary(section.source.end)
         }) else {
             return false;
         };
-        self.finish_active_with_selection(formula.source.end, formula.source.end);
+        // An edit can add a closing delimiter before the active range ends.
+        if !self
+            .markdown()
+            .sections()
+            .iter()
+            .any(|section| section.kind == block.kind && section.source == block.source)
+        {
+            return false;
+        }
+        self.finish_active_with_selection(block.source.end, block.source.end);
         self.upstream = false;
         self.preferred_x = None;
         self.reveal_caret = true;
@@ -1736,7 +1747,7 @@ impl Editor {
                         && !event.keystroke.modifiers.modified()
                         && !window.default_prevented()
                         && editor.focus.is_focused(window)
-                        && editor.preview_display_formula(cx)
+                        && editor.preview_source_block(cx)
                     {
                         window.prevent_default();
                         cx.stop_propagation();
@@ -3835,38 +3846,57 @@ mod tests {
     }
 
     #[gpui::test]
-    fn formula_escape_leaves_marked_text_untouched(cx: &mut TestAppContext) {
-        let (editor, cx) =
-            cx.add_window_view(|window, cx| Editor::new("$$\nx^2\n$$".into(), window, cx));
-        let before = cx.update(|window, cx| {
-            bind_keys(cx);
-            editor.update(cx, |editor, cx| {
-                let formula = editor.markdown().sections().into_iter().next().unwrap();
-                editor.activate(formula, true, cx);
-                window.focus(&editor.focus);
-                editor.replace_and_mark_text_in_range(None, "測試", None, window, cx);
+    fn source_block_escape_leaves_marked_text_untouched(cx: &mut TestAppContext) {
+        for (source, kind) in [
+            ("$$\nx^2\n$$", SectionKind::DisplayMath),
+            ("---\ntitle: Draft\n---", SectionKind::FrontMatter),
+            (
+                "```mermaid\nflowchart LR\nA --> B\n```",
+                SectionKind::Mermaid,
+            ),
+        ] {
+            let (editor, cx) =
+                cx.add_window_view(|window, cx| Editor::new(source.into(), window, cx));
+            let before = cx.update(|window, cx| {
+                bind_keys(cx);
+                editor.update(cx, |editor, cx| {
+                    let block = editor.markdown().sections().into_iter().next().unwrap();
+                    assert_eq!(block.kind, kind);
+                    editor.activate(block, true, cx);
+                    window.focus(&editor.focus);
+                    editor.replace_and_mark_text_in_range(None, "測試", None, window, cx);
+                    assert!(editor.is_composing());
+                    editor.source().to_owned()
+                })
+            });
+            cx.simulate_keystrokes("escape");
+            cx.update(|_, cx| {
+                let editor = editor.read(cx);
                 assert!(editor.is_composing());
-                editor.source().to_owned()
-            })
-        });
-        cx.simulate_keystrokes("escape");
-        cx.update(|_, cx| {
-            let editor = editor.read(cx);
-            assert!(editor.is_composing());
-            assert!(editor.active.is_some());
-            assert_eq!(editor.source(), before);
-        });
+                assert_eq!(editor.active.as_ref().unwrap().kind, kind);
+                assert_eq!(editor.source(), before);
+            });
+        }
     }
 
     #[gpui::test]
-    fn formula_escape_has_no_effect_on_inline_math_or_frozen_input(cx: &mut TestAppContext) {
-        for (source, freeze) in [("$x^2$", false), ("$$\nx^2\n$$", true)] {
+    fn source_block_escape_keeps_inline_unclosed_and_frozen_source(cx: &mut TestAppContext) {
+        for (source, kind, freeze) in [
+            ("$x^2$", SectionKind::InlineMath, false),
+            (
+                "```mermaid\nflowchart LR\nA --> B",
+                SectionKind::DraftCode,
+                false,
+            ),
+            ("$$\nx^2\n$$", SectionKind::DisplayMath, true),
+        ] {
             let (editor, cx) =
                 cx.add_window_view(|window, cx| Editor::new(source.into(), window, cx));
             let before = cx.update(|window, cx| {
                 bind_keys(cx);
                 editor.update(cx, |editor, cx| {
                     let section = editor.markdown().sections().into_iter().next().unwrap();
+                    assert_eq!(section.kind, kind);
                     editor.activate(section, true, cx);
                     window.focus(&editor.focus);
                     if freeze {
@@ -3878,9 +3908,53 @@ mod tests {
             cx.simulate_keystrokes("escape");
             cx.update(|_, cx| {
                 let editor = editor.read(cx);
-                assert!(editor.active.is_some());
+                assert_eq!(editor.active.as_ref().unwrap().kind, kind);
                 assert_eq!(editor.selection(), before);
                 assert_eq!(editor.source(), source);
+            });
+        }
+    }
+
+    #[gpui::test]
+    fn source_block_escape_does_not_use_a_stale_closing_delimiter(cx: &mut TestAppContext) {
+        for (source, body, inserted) in [
+            (
+                "---\ntitle: Draft\n---\n\nAfter",
+                "title: Draft",
+                "title: Update\n---\n\nNew prose",
+            ),
+            (
+                "```mermaid\nflowchart LR\nA --> B\n```\n\nAfter",
+                "flowchart LR\nA --> B",
+                "flowchart LR\n```\n\nNew prose",
+            ),
+        ] {
+            let (editor, cx) =
+                cx.add_window_view(|window, cx| Editor::new(source.into(), window, cx));
+            let before = cx.update(|window, cx| {
+                bind_keys(cx);
+                editor.update(cx, |editor, cx| {
+                    let block = editor.markdown().sections().into_iter().next().unwrap();
+                    editor.activate(block, true, cx);
+                    window.focus(&editor.focus);
+                    editor.replace_text_in_range(None, inserted, window, cx);
+                    assert_eq!(editor.source(), source.replace(body, inserted));
+                    let active = editor.active.as_ref().unwrap();
+                    let current = editor.markdown().sections().into_iter().next().unwrap();
+                    assert_eq!(current.kind, active.kind);
+                    assert!(current.source.end < active.source.end);
+                    (editor.selection(), editor.source().to_owned())
+                })
+            });
+            cx.simulate_keystrokes("escape");
+            cx.update(|_, cx| {
+                let editor = editor.read(cx);
+                assert!(
+                    editor.active.is_some(),
+                    "Esc used a stale closing delimiter"
+                );
+                assert_eq!(editor.selection(), before.0);
+                assert_eq!(editor.source(), before.1);
             });
         }
     }
