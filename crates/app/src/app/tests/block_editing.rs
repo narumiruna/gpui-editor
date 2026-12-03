@@ -4,7 +4,10 @@ mod fixture;
 use gpui::{Pixels, Point, size};
 
 use super::*;
-use crate::{editor::TestPaint, rendering::render_math};
+use crate::{
+    editor::TestPaint,
+    rendering::{render_math, render_mermaid},
+};
 
 const SIZES: [&str; 2] = ["small", "long"];
 const CONTROL: &str = "Control paragraph.";
@@ -172,6 +175,124 @@ fn block_editing_exits_an_end_of_file_code_draft_with_enter(app: &mut TestAppCon
     assert_eq!(fs::read(&path).unwrap(), expected.as_bytes());
     let reopened = reopen(cx, &shell, expected);
     assert_code_preview(cx, &reopened, 0);
+}
+
+fn change_preview_source(
+    cx: &mut VisualTestContext,
+    editor: &Entity<Editor>,
+    offset: usize,
+    body: &str,
+) {
+    let point = cx.update(|_, cx| editor.read(cx).test_painted_item(offset).0);
+    cx.simulate_click(point, Modifiers::none());
+    assert_source_frame(cx, editor, true);
+    cx.simulate_keystrokes("secondary-a");
+    cx.update(|window, cx| {
+        editor.update(cx, |editor, cx| {
+            editor.replace_text_in_range(None, body, window, cx)
+        });
+    });
+}
+
+#[gpui::test]
+fn block_editing_escape_previews_front_matter_in_a_standard_window(app: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let original = "---\r\ntitle: Draft\r\n---\r\n\r\n正文";
+    let draft = original.replace("title: Draft", "title: 測試");
+    let path = fixture.document("note.md", original);
+    let (shell, cx) = open_fixture(app, &fixture);
+    let editor = current(cx, &shell);
+    change_preview_source(cx, &editor, 0, "title: 測試");
+    cx.update(|_, cx| assert_eq!(editor.read(cx).source(), draft));
+    cx.simulate_keystrokes("escape");
+    cx.update(|window, cx| {
+        let editor = editor.read(cx);
+        assert!(
+            !editor.test_source_frame_is_visible(),
+            "Esc left front matter source open at 1040×720"
+        );
+        assert!(editor.focus_handle(cx).is_focused(window));
+        assert_eq!(editor.source(), draft);
+        assert!(matches!(editor.test_painted_item(0).1, TestPaint::Text(text) if text.contains("title: 測試")));
+    });
+    let caret = selection(cx, &editor);
+    let closing_end = draft[..draft.rfind("---").unwrap() + 3]
+        .encode_utf16()
+        .count();
+    let prose_start = draft[..draft.find("正文").unwrap()].encode_utf16().count();
+    assert!(caret.is_empty());
+    assert!(
+        (closing_end..=prose_start).contains(&caret.start),
+        "{caret:?}"
+    );
+    assert_eq!(fs::read(&path).unwrap(), original.as_bytes());
+    cx.simulate_keystrokes("secondary-s");
+    cx.run_until_parked();
+    assert_eq!(fs::read(&path).unwrap(), draft.as_bytes());
+    let reopened = reopen(cx, &shell, &draft);
+    cx.update(|_, cx| {
+        assert!(matches!(reopened.read(cx).test_painted_item(0).1,
+            TestPaint::Text(text) if text.contains("title: 測試")));
+    });
+}
+
+#[gpui::test]
+fn block_editing_escape_previews_mermaid_in_a_narrow_window(app: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let before = "flowchart LR\nA[Start] --> B[End]";
+    let after = "flowchart LR\nA[Ready] --> B[Done]";
+    let original = format!("# Note\n\n```mermaid\n{before}\n```");
+    let offset = original.find("```mermaid").unwrap();
+    let path = fixture.document("note.md", &original);
+    let (shell, cx) = open_fixture(app, &fixture);
+    cx.simulate_resize(size(px(560.), px(360.)));
+    let editor = current(cx, &shell);
+    let invalid = "not a flowchart";
+    change_preview_source(cx, &editor, offset, invalid);
+    let invalid_draft = original.replace(before, invalid);
+    cx.update(|_, cx| assert_eq!(editor.read(cx).source(), invalid_draft));
+    cx.simulate_keystrokes("escape");
+    cx.update(|_, cx| {
+        let editor = editor.read(cx);
+        assert!(
+            !editor.test_source_frame_is_visible(),
+            "Esc left Mermaid source open at 560×360"
+        );
+        assert_eq!(editor.source(), invalid_draft);
+        assert!(matches!(
+            editor.test_painted_item(offset).1,
+            TestPaint::Text("Invalid Mermaid — click to edit")
+        ));
+    });
+
+    change_preview_source(cx, &editor, offset, after);
+    cx.simulate_keystrokes("escape");
+    let draft = original.replace(before, after);
+    cx.update(|window, cx| {
+        let editor = editor.read(cx);
+        assert!(editor.focus_handle(cx).is_focused(window));
+        assert_eq!(editor.source(), draft);
+        let TestPaint::Graphic(image) = editor.test_painted_item(offset).1 else {
+            panic!("expected the updated flowchart");
+        };
+        let raster = render_mermaid(after, window.scale_factor()).unwrap();
+        assert_eq!(image.as_bytes(0).unwrap(), raster.bgra);
+    });
+    assert_eq!(selection(cx, &editor), draft.len()..draft.len());
+    assert_eq!(fs::read(&path).unwrap(), original.as_bytes());
+    cx.simulate_keystrokes("enter");
+    cx.simulate_input("下一步");
+    let expected = format!("{draft}\n下一步");
+    cx.simulate_keystrokes("secondary-s");
+    cx.run_until_parked();
+    assert_eq!(fs::read(&path).unwrap(), expected.as_bytes());
+    let reopened = reopen(cx, &shell, &expected);
+    cx.update(|_, cx| {
+        assert!(matches!(
+            reopened.read(cx).test_painted_item(offset).1,
+            TestPaint::Graphic(_)
+        ))
+    });
 }
 
 fn assert_formula_preview(
