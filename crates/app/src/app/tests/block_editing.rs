@@ -10,7 +10,6 @@ const SIZES: [&str; 2] = ["small", "long"];
 const CONTROL: &str = "Control paragraph.";
 const CODE_ENTRY: &str = "Code entry\n\n";
 const CODE_EXIT: &str = "Leave code here.";
-const MATH_EXIT: &str = "Leave formula here.";
 const INITIAL_FORMULA: &str = "x^2";
 const UPDATED_FORMULA: &str = r"\sum_{i=1}^{12} i^2 + x^2";
 const INVALID_FORMULA: &str = r"\frac{1}{";
@@ -201,6 +200,93 @@ fn change_formula(cx: &mut VisualTestContext, point: Point<Pixels>, body: &str) 
     cx.simulate_keystrokes("enter");
 }
 
+fn escape_formula_at_end(app: &mut TestAppContext, width: f32, height: f32) {
+    let fixture = Fixture::new();
+    let original = "# Note\n\n$$\nx^2\n$$";
+    let formula = original.find("$$").unwrap();
+    let path = fixture.document("note.md", original);
+    let (shell, cx) = open_fixture(app, &fixture);
+    cx.simulate_resize(size(px(width), px(height)));
+    let editor = current(cx, &shell);
+    let preview = assert_formula_preview(cx, &editor, formula, INITIAL_FORMULA);
+    change_formula(cx, preview, REPAIRED_FORMULA);
+    assert_source_frame(cx, &editor, true);
+    let draft = original.replace(INITIAL_FORMULA, REPAIRED_FORMULA);
+    cx.update(|_, cx| assert_eq!(editor.read(cx).source(), draft));
+
+    cx.simulate_keystrokes("escape");
+    cx.update(|window, cx| {
+        let editor = editor.read(cx);
+        assert!(
+            !editor.test_source_frame_is_visible(),
+            "Esc left the source frame open at {width}×{height}"
+        );
+        assert_eq!(editor.source(), draft);
+        assert!(editor.focus_handle(cx).is_focused(window));
+    });
+    assert_formula_preview(cx, &editor, formula, REPAIRED_FORMULA);
+    assert_eq!(selection(cx, &editor), draft.len()..draft.len());
+    assert_eq!(fs::read(&path).unwrap(), original.as_bytes());
+
+    cx.simulate_keystrokes("enter");
+    cx.simulate_input("下一步");
+    let expected = format!("{draft}\n下一步");
+    cx.update(|_, cx| assert_eq!(editor.read(cx).source(), expected));
+    assert_formula_preview(cx, &editor, formula, REPAIRED_FORMULA);
+    cx.simulate_keystrokes("secondary-s");
+    cx.run_until_parked();
+    assert_eq!(fs::read(&path).unwrap(), expected.as_bytes());
+    let reopened = reopen(cx, &shell, &expected);
+    assert_formula_preview(cx, &reopened, formula, REPAIRED_FORMULA);
+}
+
+#[gpui::test]
+fn block_editing_escapes_a_formula_at_end_in_a_standard_window(app: &mut TestAppContext) {
+    escape_formula_at_end(app, 1040., 720.);
+}
+
+#[gpui::test]
+fn block_editing_escapes_a_formula_at_end_in_a_narrow_window(app: &mut TestAppContext) {
+    escape_formula_at_end(app, 560., 360.);
+}
+
+#[gpui::test]
+fn block_editing_escape_closes_more_tools_before_the_formula(app: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let original = "# Note\n\n$$\nx^2\n$$";
+    let offset = original.find("$$").unwrap();
+    fixture.document("note.md", original);
+    let (shell, cx) = open_fixture(app, &fixture);
+    let editor = current(cx, &shell);
+    let preview = assert_formula_preview(cx, &editor, offset, INITIAL_FORMULA);
+    click_tool(cx, "More tools");
+    change_formula(cx, preview, REPAIRED_FORMULA);
+    cx.update(|_, cx| {
+        assert!(
+            editor.read(cx).test_source_frame_is_visible(),
+            "formula did not open for editing"
+        );
+    });
+    assert!(cx.debug_bounds("Fewer tools").is_some());
+
+    cx.simulate_keystrokes("escape");
+    assert!(cx.debug_bounds("More tools").is_some());
+    cx.update(|_, cx| {
+        assert!(
+            editor.read(cx).test_source_frame_is_visible(),
+            "Esc closed both More tools and the formula"
+        );
+    });
+    cx.simulate_keystrokes("escape");
+    assert_formula_preview(cx, &editor, offset, REPAIRED_FORMULA);
+    cx.update(|_, cx| {
+        assert_eq!(
+            editor.read(cx).source(),
+            original.replace(INITIAL_FORMULA, REPAIRED_FORMULA)
+        )
+    });
+}
+
 #[gpui::test]
 fn block_editing_repairs_a_formula_and_reopens_the_updated_preview(app: &mut TestAppContext) {
     for size in SIZES {
@@ -216,12 +302,14 @@ fn block_editing_repairs_a_formula_and_reopens_the_updated_preview(app: &mut Tes
         change_formula(cx, preview, UPDATED_FORMULA);
         assert_source_frame(cx, &editor, true);
         let updated = original.replacen(INITIAL_FORMULA, UPDATED_FORMULA, 1);
-        click_caret(cx, &editor, updated.find(MATH_EXIT).unwrap());
+        cx.simulate_keystrokes("escape");
+        cx.update(|_, cx| assert_eq!(editor.read(cx).source(), updated));
         let preview = assert_formula_preview(cx, &editor, offset, UPDATED_FORMULA);
 
         change_formula(cx, preview, INVALID_FORMULA);
         let invalid = original.replacen(INITIAL_FORMULA, INVALID_FORMULA, 1);
-        click_caret(cx, &editor, invalid.find(MATH_EXIT).unwrap());
+        cx.simulate_keystrokes("escape");
+        assert_source_frame(cx, &editor, false);
         let error = cx.update(|_, cx| {
             let editor = editor.read(cx);
             assert_eq!(editor.source(), invalid);
@@ -235,7 +323,7 @@ fn block_editing_repairs_a_formula_and_reopens_the_updated_preview(app: &mut Tes
 
         change_formula(cx, error, REPAIRED_FORMULA);
         assert_source_frame(cx, &editor, true);
-        click_caret(cx, &editor, expected.find(MATH_EXIT).unwrap());
+        cx.simulate_keystrokes("escape");
         assert_formula_preview(cx, &editor, offset, REPAIRED_FORMULA);
         assert_eq!(fs::read(&path).unwrap(), original.as_bytes());
         cx.simulate_keystrokes("secondary-s");

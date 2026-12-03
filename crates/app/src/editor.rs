@@ -545,6 +545,10 @@ impl Editor {
     }
 
     fn finish_active(&mut self) {
+        self.finish_active_with_selection(self.anchor(), self.cursor());
+    }
+
+    fn finish_active_with_selection(&mut self, anchor: usize, head: usize) {
         self.clear_source_tooltip();
         self.rectangle = None;
         self.source_syntax = None;
@@ -556,8 +560,27 @@ impl Editor {
                     position
                 }
             };
-            self.set_selection(snap_outside(self.anchor()), snap_outside(self.cursor()));
+            self.set_selection(snap_outside(anchor), snap_outside(head));
         }
+    }
+
+    fn preview_display_formula(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.input_enabled || self.view.state().read_only() || self.is_composing() {
+            return false;
+        }
+        let Some(formula) = self.active.as_ref().filter(|section| {
+            section.kind == SectionKind::DisplayMath
+                && section.content.end < section.source.end
+                && self.source().is_char_boundary(section.source.end)
+        }) else {
+            return false;
+        };
+        self.finish_active_with_selection(formula.source.end, formula.source.end);
+        self.upstream = false;
+        self.preferred_x = None;
+        self.reveal_caret = true;
+        cx.notify();
+        true
     }
 
     fn finish_typing(&mut self) {
@@ -1706,14 +1729,27 @@ impl Editor {
             )
             .key_context("Editor")
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(|editor, event, window, cx| {
-                if !editor.handle_editor_tab(event, window, cx) {
-                    if editor.focus.is_focused(window) {
-                        editor.commit_source_completion(event, cx);
+            .on_key_down(
+                cx.listener(|editor, event: &gpui::KeyDownEvent, window, cx| {
+                    // Let the existing Escape action and Shell capture handle temporary controls first.
+                    if event.keystroke.key == "escape"
+                        && !event.keystroke.modifiers.modified()
+                        && !window.default_prevented()
+                        && editor.focus.is_focused(window)
+                        && editor.preview_display_formula(cx)
+                    {
+                        window.prevent_default();
+                        cx.stop_propagation();
+                        return;
                     }
-                    editor.source_key_down(event, cx);
-                }
-            }))
+                    if !editor.handle_editor_tab(event, window, cx) {
+                        if editor.focus.is_focused(window) {
+                            editor.commit_source_completion(event, cx);
+                        }
+                        editor.source_key_down(event, cx);
+                    }
+                }),
+            )
             .on_action(cx.listener(|editor, _: &SelectSourceParent, _, cx| {
                 if !editor.select_source_parent(cx) {
                     cx.propagate();
@@ -3742,6 +3778,111 @@ mod tests {
             let selected = &editor.source()[editor.selection()];
             assert!(selected.contains("\n\n") || selected.contains("\r\n\r\n"));
         });
+    }
+
+    #[gpui::test]
+    fn formula_escape_preserves_crlf_text_and_undo_without_a_selection_transaction(
+        cx: &mut TestAppContext,
+    ) {
+        use gpui_editor_codemirror::transaction_filter;
+
+        let source = "章節\r\n\r\n$$\r\nx^2\r\n$$\r\n\r\n正文";
+        let filter = transaction_filter(|_, transaction| {
+            if transaction.changes().is_empty() && transaction.selection().is_some() {
+                Err(EditError::InvalidSelection)
+            } else {
+                Ok(transaction)
+            }
+        });
+        let (editor, cx) = cx.add_window_view(|window, cx| {
+            Editor::with_native_extensions(source.into(), filter, window, cx).unwrap()
+        });
+        cx.update(|window, cx| {
+            bind_keys(cx);
+            editor.update(cx, |editor, cx| {
+                let formula = editor
+                    .markdown()
+                    .sections()
+                    .into_iter()
+                    .find(|section| section.kind == SectionKind::DisplayMath)
+                    .unwrap();
+                editor.activate(formula, false, cx);
+                let start = source.find("x^2").unwrap();
+                editor.set_selection(start, start + 1);
+                window.focus(&editor.focus);
+            });
+        });
+        cx.simulate_input("y");
+        let (revision, undo_depth) = cx.update(|_, cx| {
+            let editor = editor.read(cx);
+            assert!(editor.active.is_some());
+            (editor.view.revision(), editor.view.undo_depth())
+        });
+        cx.simulate_keystrokes("escape");
+        let draft = source.replace("x^2", "y^2");
+        cx.update(|_, cx| {
+            let editor = editor.read(cx);
+            assert!(editor.active.is_none());
+            assert_eq!(editor.source(), draft);
+            assert_eq!(editor.cursor(), draft.find("\r\n\r\n正文").unwrap());
+            assert_eq!(editor.view.revision(), revision);
+            assert_eq!(editor.view.undo_depth(), undo_depth);
+        });
+        cx.simulate_keystrokes("secondary-z");
+        cx.update(|_, cx| assert_eq!(editor.read(cx).source(), source));
+        cx.simulate_keystrokes("secondary-shift-z");
+        cx.update(|_, cx| assert_eq!(editor.read(cx).source(), draft));
+    }
+
+    #[gpui::test]
+    fn formula_escape_leaves_marked_text_untouched(cx: &mut TestAppContext) {
+        let (editor, cx) =
+            cx.add_window_view(|window, cx| Editor::new("$$\nx^2\n$$".into(), window, cx));
+        let before = cx.update(|window, cx| {
+            bind_keys(cx);
+            editor.update(cx, |editor, cx| {
+                let formula = editor.markdown().sections().into_iter().next().unwrap();
+                editor.activate(formula, true, cx);
+                window.focus(&editor.focus);
+                editor.replace_and_mark_text_in_range(None, "測試", None, window, cx);
+                assert!(editor.is_composing());
+                editor.source().to_owned()
+            })
+        });
+        cx.simulate_keystrokes("escape");
+        cx.update(|_, cx| {
+            let editor = editor.read(cx);
+            assert!(editor.is_composing());
+            assert!(editor.active.is_some());
+            assert_eq!(editor.source(), before);
+        });
+    }
+
+    #[gpui::test]
+    fn formula_escape_has_no_effect_on_inline_math_or_frozen_input(cx: &mut TestAppContext) {
+        for (source, freeze) in [("$x^2$", false), ("$$\nx^2\n$$", true)] {
+            let (editor, cx) =
+                cx.add_window_view(|window, cx| Editor::new(source.into(), window, cx));
+            let before = cx.update(|window, cx| {
+                bind_keys(cx);
+                editor.update(cx, |editor, cx| {
+                    let section = editor.markdown().sections().into_iter().next().unwrap();
+                    editor.activate(section, true, cx);
+                    window.focus(&editor.focus);
+                    if freeze {
+                        editor.set_input_enabled(false, cx);
+                    }
+                    editor.selection()
+                })
+            });
+            cx.simulate_keystrokes("escape");
+            cx.update(|_, cx| {
+                let editor = editor.read(cx);
+                assert!(editor.active.is_some());
+                assert_eq!(editor.selection(), before);
+                assert_eq!(editor.source(), source);
+            });
+        }
     }
 
     #[gpui::test]
