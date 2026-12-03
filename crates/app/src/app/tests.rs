@@ -8,6 +8,7 @@ use gpui::{
 use super::*;
 
 mod block_editing;
+mod formatting;
 
 fn click_tool(cx: &mut VisualTestContext, selector: &'static str) {
     let bounds = cx
