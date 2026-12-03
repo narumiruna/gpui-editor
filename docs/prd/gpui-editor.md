@@ -231,7 +231,42 @@ run_dir="$(mktemp -d /private/tmp/gpui-block-editing.XXXXXX)" &&
 2. **Code Block。** 在 `code.md` 的 `Code entry` 行尾按兩次向右鍵，再輸入三個反引號。確認游標在補齊的圍欄內。輸入 `let result = 123456789;`、換行、四個空格和 `return result + 2;x`，再按 Backspace。原文仍開啟時按 `Cmd-S`，點 `Leave code here.`。核對預覽、關閉並從側欄重開。用 `cmp "$run_dir/workspace/code.md" "$run_dir/expected-code.md"` 比對存檔。
 3. **LaTeX Block。** 點 `latex.md` 的第一個公式。進入原文後按 `Cmd-A`，確認只選公式內容。每次先換行再輸入公式，最後再換行，保留兩側 `$$`。依序輸入 `\sum_{i=1}^{12} i^2 + x^2`、`\frac{1}{`、`\frac{1}{2}`。每次點 `Leave formula here.`，分別核對更新預覽、可點擊的錯誤訊息及修正預覽。按 `Cmd-S`，關閉並重開，再用 `cmp "$run_dir/workspace/latex.md" "$run_dir/expected-latex.md"` 比對存檔。
 
-原生延遲工具尚未實作。後續量測只對前景測試行程送出事件，且只擷取該視窗。分別記錄進入原文、逐鍵出字、更新預覽的延遲，以及無法判讀的樣本。
+##### 量測進入原文、輸入與預覽更新
+
+**狀態：工具已通過編譯與無桌面測試；尚無原生延遲數據。** 工具需要 macOS 14 以上、已核准的合成輸入與畫面擷取權限，以及經確認的隔離測試桌面。預檢只檢查權限，不替代桌面隔離，也不要求新權限。無法達成任一前提時，不啟動量測。
+
+用上方的 `fixture` 產生 `start` 版本。工具會另起一個行程，將這份測試文件複製到私有暫存工作區，並為該行程設定暫存 `HOME`。不要使用上方手動驗收的視窗或任何正式工作區。
+
+```sh
+"$run_dir/fixture" "$size" start > "$run_dir/fixture.md" &&
+  swiftc -warnings-as-errors -target "$(uname -m)-apple-macosx14.0" \
+    crates/app/tests/e2e/latency{,_core,_window}.swift -o "$run_dir/latency"
+```
+
+執行格式：`latency --isolated-desktop /absolute/path/to/gpui-editor /absolute/path/to/fixture.md CASE X,Y,W,H [X,Y]`。第一組座標是量測區域，第二組是需要點擊的案例才使用的點。兩者皆以視窗左上角為原點，單位為視窗點；範圍須在視窗內，區域邊長各為 8 至 512 點。以 `--help` 查看案例名稱。將標準輸出導向本次的 `.jsonl` 檔，例如：
+
+```sh
+"$run_dir/latency" --isolated-desktop /absolute/path/to/gpui-editor \
+  "$run_dir/fixture.md" code-key 250,200,280,40 > "$run_dir/code-key.jsonl"
+```
+
+上方座標僅為範例，須依實際視窗及目標內容調整。量測區域只涵蓋預期改變的文字或預覽，儘量避開游標、工具控制項和其他動畫。將整個測試視窗放在主顯示器。依工具在標準錯誤輸出的路徑開啟暫存工作區和 `latency.md`，準備以下案例後，在 120 秒內建立指定的 `ready` 檔。從視窗頂端空白處切回編輯器，保留原先的游標位置。量測期間不要操作視窗、滑鼠或鍵盤。
+
+| 案例 | 開始前的狀態與預期變化 |
+| --- | --- |
+| `prose-key` | 游標放在 `Control paragraph.` 後的空格後。依序輸入 `1234567890`，每個數字獨立取樣。 |
+| `code-entry` | 在 `Code entry` 下方空行先輸入兩個反引號。工具輸入第三個，應顯示程式碼原文框。 |
+| `code-key` | 先輸入三個反引號，游標留在自動有圍欄的程式碼區塊內。依序輸入十個數字。 |
+| `code-preview` | 編輯區塊並輸入一行程式碼。指定 `Leave code here.` 的點擊位置，量測區域涵蓋原文框轉為預覽的位置。 |
+| `latex-entry` | 公式尚未進入原文。指定公式的點擊位置，量測區域涵蓋公式轉為原文的位置。 |
+| `latex-key` | 開啟公式原文，游標放在 `x^2` 末尾。依序輸入十個數字。 |
+| `latex-preview` | 在原文把 `x^2` 改為 `\frac{1}{2}`。指定 `Leave formula here.` 的點擊位置，量測區域涵蓋更新後的公式。 |
+
+工具只向自己啟動、位於前景的行程傳送案例指定的事件。輸入前與擷取前後會核對視窗識別及位置；失去前景、視窗改變或權限不符時停止。只在記憶體擷取該視窗，不保留影像。案例結束後，操作員須核對發生變化的確是測試文件的目標內容，再不儲存地關閉測試視窗。工具會停止自己的測試行程；若工具被中斷仍留有視窗，先關閉測試視窗再移除該暫存目錄。
+
+每筆 JSON Lines 記錄含 `scenario`、`sample`、`status`。送出事件前要求兩張取樣畫面一致；送出後，第一次變化也須由下一張相同畫面確認。`candidate` 的 `elapsedMS` 是從送出事件到取得第一張變化畫面的時間，`captureMS` 是該張擷取請求的耗時。這些是取樣估計，包含擷取與輪詢的影響，不是編輯器開始出字或完成渲染的精確時間。即使連續畫面一致，游標閃爍或其他介面變化仍可能被誤判；僅在操作員確認結果符合預期後才納入比較。
+
+保留 `unstable_baseline`、`no_change`、`ambiguous`、`interrupted` 等未完成樣本，不換算成延遲。任一樣本不是 `candidate` 就停止送出後續事件，該次執行回傳非零。比較短、長文件時，記錄 commit、macOS 版本、機型、案例、視窗大小與座標，使用相同條件重跑。CI 執行 `bash crates/app/tests/e2e/check-latency.sh`，不會啟動應用程式或擷取畫面。
 
 ## 成功衡量
 
