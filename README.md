@@ -28,7 +28,21 @@ You can also use `just run` if Just is installed. The app uses a native Windows 
 
 The shortcut examples below use macOS key names. On Windows, use **Ctrl** for **Cmd** and **Alt** for **Option**. To open Preferences on Windows, press `Ctrl-,`.
 
-The command takes no path. If there is no workspace to restore, choose **Open Folder…** in the sidebar. Expand folders in the file tree to browse their contents. The tree shows ordinary files and folders without following symlinks. Click a text file in the tree or follow a Markdown link within the workspace to open a tab or select its existing tab. **New note** opens a separate blank Markdown tab.
+### Open a workspace or file
+
+Run `gpui-editor` with no path to restore the last workspace. If there is no workspace to restore, choose **Open Folder…** in the sidebar. To open one folder or file from the Terminal, use the built executable:
+
+```sh
+gpui-editor ./notes
+gpui-editor "./notes/Meeting notes.md"
+gpui-editor -- "-draft.md"
+```
+
+A folder opens as the workspace with no document tabs. A file opens in one tab. The folder that contains the resolved file becomes the workspace. Use `--` before a path that starts with a hyphen. The editor does not create missing paths or send the path to an editor that is already open.
+
+An explicit path skips session restore. The editor records the new workspace on normal exit. If the editor can read the requested file but cannot list its folder, the file still opens and the window shows a warning.
+
+Expand folders in the file tree to browse their contents. The tree shows ordinary files and folders without following symlinks. Click a text file in the tree or follow a Markdown link within the workspace to open a tab or select its existing tab. **New note** opens a separate blank Markdown tab.
 
 Drag the divider to resize the sidebar. Use the sidebar chevron, **View → Toggle Sidebar**, or the default `Cmd-/` shortcut to hide or show it without changing its state or the active document tab. When the sidebar is hidden, **Open Folder…** and **New note** move to the editor toolbar. The macOS window controls share the top row; drag an empty part of that row to move the window.
 
@@ -68,7 +82,7 @@ The selected sidebar view, tab order, and width stay in the window when you hide
 
 ### Reopen the last workspace
 
-After a normal exit, the next launch opens the last workspace and its saved tabs in their last order, including any changes made by dragging. It skips missing or unreadable files and selects the last selected tab if it can be restored, or the first available tab. If no tabs can be restored, it opens only the workspace. If the workspace is missing, inaccessible, or has been replaced, choose a folder again with **Open Folder…**. A missing or unreadable session record does not prevent manual selection, and the editor never opens the Terminal's current folder automatically.
+After a normal exit, the next launch with no path opens the last workspace and its saved tabs in their last order, including any changes made by dragging. It skips missing or unreadable files and selects the last selected tab if it can be restored, or the first available tab. If no tabs can be restored, it opens only the workspace. If the workspace is missing, inaccessible, or has been replaced, choose a folder again with **Open Folder…**. A missing or unreadable session record does not prevent manual selection, and the editor never opens the Terminal's current folder automatically.
 
 The editor stores the folder and tab list locally in `~/Library/Application Support/GPUI Editor/session.json` on macOS or `%LOCALAPPDATA%\GPUI Editor\session.json` on Windows, not in the workspace. It does not autosave documents or recover drafts after a crash. Standalone files saved outside a workspace, caret positions, undo history, remote image permissions, Developer Mode, and Pi pairings do not return on restart. If the editor cannot update the session record when closing, it leaves the previous record in place and offers **Keep Window Open** or **Quit Without Updating**.
 

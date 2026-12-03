@@ -29,6 +29,7 @@ mod quit {
 }
 mod session;
 mod sidebar;
+mod startup;
 mod state_file;
 mod tabs;
 #[cfg(test)]
@@ -39,6 +40,7 @@ use developer::{Developer, TextField};
 use hotkeys::Hotkeys;
 use palette::Palette;
 use sidebar::Sidebar;
+use startup::InitialWorkspace;
 
 actions!(
     shell,
@@ -56,6 +58,16 @@ actions!(
 );
 
 pub fn run() {
+    launch(None);
+}
+
+/// Prepare the requested workspace before opening any native window.
+pub fn run_from_path(path: &Path) -> std::io::Result<()> {
+    launch(Some(InitialWorkspace::open(path)?));
+    Ok(())
+}
+
+fn launch(initial: Option<InitialWorkspace>) {
     let hotkeys = Hotkeys::load(state_file::path("hotkeys.json"));
     let app = Application::new().with_assets(editor::ToolbarAssets);
     app.run(move |cx| {
@@ -94,11 +106,9 @@ pub fn run() {
             return;
         }
         bind_quit(window, cx);
-        if let Some(path) = state_file::path("session.json") {
-            let _ = window.update(cx, |shell, window, cx| {
-                shell.restore_session(path, window, cx)
-            });
-        }
+        let _ = window.update(cx, |shell, window, cx| {
+            shell.start_session(initial, state_file::path("session.json"), window, cx)
+        });
         set_menus(cx);
         cx.activate(true);
     });
@@ -417,42 +427,6 @@ impl Shell {
             return false;
         }
         window_close || (self.palette.is_none() && !self.developer.blocks_document_actions())
-    }
-
-    fn restore_session(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        self.session_path = Some(path.clone());
-        self.restoring = true;
-        cx.spawn_in(window, async move |shell, cx| {
-            let restored = cx.background_executor().spawn(async move { session::restore(&path) }).await;
-            let _ = shell.update_in(cx, |shell, window, cx| {
-                if !std::mem::take(&mut shell.restoring) {
-                    return;
-                }
-                match restored {
-                    Ok(Some(restored)) => {
-                        shell.sidebar.reset(restored.workspace.root(), restored.tree, window, cx);
-                        shell.workspace = Some(restored.workspace);
-                        let mut selected = None;
-                        for (index, file) in restored.documents.into_iter().enumerate() {
-                            let id = shell.add_tab(Some(file), window, cx);
-                            if restored.selected == Some(index) {
-                                selected = Some(id);
-                            }
-                        }
-                        if let Some(id) = selected.or_else(|| shell.tabs.first().map(|tab| tab.id)) {
-                            shell.select_tab(id, window, cx);
-                        }
-                    }
-                    Ok(None) => {}
-                    Err(error) => {
-                        shell.error = Some(format!(
-                            "Could not restore the last workspace: {error}. Choose a folder to continue."
-                        ));
-                    }
-                }
-                cx.notify();
-            });
-        }).detach();
     }
 }
 

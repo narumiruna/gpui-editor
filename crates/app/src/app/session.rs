@@ -17,10 +17,11 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use super::{
-    sidebar::{Snapshot, snapshot},
+    sidebar::snapshot,
+    startup::InitialWorkspace,
     state_file::{self, write_atomically},
 };
-use crate::workspace::{DocumentFile, Workspace};
+use crate::workspace::Workspace;
 
 const VERSION: u32 = 1;
 
@@ -37,14 +38,6 @@ struct SavedWorkspace {
     identity: (u64, u64),
     tabs: Vec<Vec<u8>>,
     selected: Option<Vec<u8>>,
-}
-
-#[derive(Debug)]
-pub(super) struct Restored {
-    pub(super) workspace: Workspace,
-    pub(super) tree: Snapshot,
-    pub(super) documents: Vec<DocumentFile>,
-    pub(super) selected: Option<usize>,
 }
 
 impl Session {
@@ -85,7 +78,7 @@ impl Session {
     }
 }
 
-pub(super) fn restore(path: &Path) -> io::Result<Option<Restored>> {
+pub(super) fn restore(path: &Path) -> io::Result<Option<InitialWorkspace>> {
     let Some(file) = state_file::open(path)? else {
         return Ok(None);
     };
@@ -133,11 +126,12 @@ pub(super) fn restore(path: &Path) -> io::Result<Option<Restored>> {
     }
     workspace.check_root()?;
     let selected = selected.or_else(|| (!documents.is_empty()).then_some(0));
-    Ok(Some(Restored {
+    Ok(Some(InitialWorkspace {
         workspace,
         tree,
         documents,
         selected,
+        warning: None,
     }))
 }
 
@@ -190,6 +184,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::workspace::DocumentFile;
 
     struct Fixture {
         temp: tempfile::TempDir,
