@@ -39,6 +39,7 @@ use gpui_editor_codemirror::{
 
 #[cfg(target_os = "macos")]
 pub(crate) mod announcements;
+mod code_exit;
 mod commands;
 mod document_find;
 mod draw_selection;
@@ -170,6 +171,7 @@ pub struct Editor {
     focus: FocusHandle,
     view: EditorView<Option<Section>>,
     last_typed_at: Option<Instant>,
+    code_exit: Option<code_exit::CodeExit>,
     find: Option<FindPanel>,
     goto_line: Option<GotoLinePanel>,
     completion: Option<SourceCompletion>,
@@ -316,6 +318,7 @@ impl Editor {
             focus,
             view,
             last_typed_at: None,
+            code_exit: None,
             find: None,
             goto_line: None,
             completion: None,
@@ -558,12 +561,14 @@ impl Editor {
     }
 
     fn finish_typing(&mut self) {
+        self.code_exit = None;
         if self.last_typed_at.take().is_some() {
             self.view.end_group();
         }
     }
 
     fn finish_composition(&mut self) {
+        self.code_exit = None;
         self.last_typed_at = None;
         self.marked = None;
         self.view.end_group();
@@ -571,6 +576,7 @@ impl Editor {
     }
 
     fn invalidate_edit_layout(&mut self) {
+        self.code_exit = None;
         self.clear_source_tooltip();
         self.rectangle = None;
         self.completion = None;
@@ -1918,14 +1924,7 @@ impl Editor {
             }))
             .on_action(cx.listener(|e, _: &Backspace, _, cx| e.remove(false, cx)))
             .on_action(cx.listener(|e, _: &Delete, _, cx| e.remove(true, cx)))
-            .on_action(cx.listener(|e, _: &Newline, window, cx| {
-                if !e.accept_source_completion(None, cx)
-                    && !e.indent_source(SourceIndent::Newline, cx)
-                    && !e.edit_markup(false, cx)
-                {
-                    e.replace_text_in_range(None, "\n", window, cx);
-                }
-            }))
+            .on_action(cx.listener(|e, _: &Newline, window, cx| e.newline(window, cx)))
             .on_action(cx.listener(|e, _: &Copy, _, cx| e.copy_or_cut(false, cx)))
             .on_action(cx.listener(|e, _: &Cut, _, cx| e.copy_or_cut(true, cx)))
             .on_action(cx.listener(|e, _: &Paste, _, cx| {
