@@ -50,6 +50,8 @@ actions!(
         SaveDocument,
         Close,
         CloseWindow,
+        NextDocumentTab,
+        PreviousDocumentTab,
         ToggleSidebar,
         Quit,
         Preferences,
@@ -415,7 +417,9 @@ impl Shell {
             || self.sidebar.search.is_composing(cx)
             || self.tabs.iter().any(|tab| {
                 let editor = tab.editor.read(cx);
-                editor.is_composing() || editor.find_is_composing(cx)
+                editor.is_composing()
+                    || editor.find_is_composing(cx)
+                    || editor.goto_line_is_composing(cx)
             })
     }
 
@@ -501,6 +505,12 @@ impl Render for Shell {
             }))
             .on_action(cx.listener(|shell, _: &SaveDocument, window, cx| {
                 shell.start(Intent::Save, window, cx)
+            }))
+            .on_action(cx.listener(|shell, _: &NextDocumentTab, window, cx| {
+                shell.cycle_document_tab(true, window, cx);
+            }))
+            .on_action(cx.listener(|shell, _: &PreviousDocumentTab, window, cx| {
+                shell.cycle_document_tab(false, window, cx);
             }))
             .on_action(cx.listener(|shell, _: &Close, window, cx| shell.close(window, cx)))
             .on_action(cx.listener(|shell, _: &CloseWindow, window, cx| {

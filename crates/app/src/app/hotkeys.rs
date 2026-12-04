@@ -10,8 +10,8 @@ use gpui::{
 };
 
 use super::{
-    ChooseFolder, Close, NewDocument, OpenPalette, Preferences, Quit, SaveDocument, Shell,
-    TextField, ToggleSidebar, state_file,
+    ChooseFolder, Close, NewDocument, NextDocumentTab, OpenPalette, Preferences,
+    PreviousDocumentTab, Quit, SaveDocument, Shell, TextField, ToggleSidebar, state_file,
 };
 use crate::{editor, theme::Theme};
 
@@ -100,6 +100,8 @@ impl Bindings {
         cx.bind_keys([
             KeyBinding::new("secondary-q", Quit, None),
             KeyBinding::new("secondary-,", Preferences, None),
+            KeyBinding::new("ctrl-tab", NextDocumentTab, None),
+            KeyBinding::new("ctrl-shift-tab", PreviousDocumentTab, None),
         ]);
     }
 
