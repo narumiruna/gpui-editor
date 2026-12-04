@@ -147,11 +147,43 @@ impl Editor {
     }
 
     pub(super) fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_find(false, window, cx);
+    }
+
+    pub(super) fn open_find_from_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_find(true, window, cx);
+    }
+
+    fn show_find(
+        &mut self,
+        seed_from_selection: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if !self.input_enabled || self.is_composing() || self.find_is_composing(cx) {
             return;
         }
+        let seed = if seed_from_selection
+            && self.focus.is_focused(window)
+            && !self.has_multiple_selections()
+            && self.find.as_ref().is_none_or(|find| !find.options.regexp)
+        {
+            let selected = &self.source()[self.selection()];
+            if TextField::accepts_single_line(selected) && !selected.trim().is_empty() {
+                // Literal Find queries interpret escape sequences, including backslashes.
+                Some(selected.replace('\\', "\\\\"))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         let find = self.find.get_or_insert_with(|| FindPanel::new(cx));
         find.visible = true;
+        if let Some(seed) = seed {
+            find.query
+                .update(cx, |field, cx| field.replace_with_selected_line(&seed, cx));
+        }
         find.query.read(cx).focus(window);
         cx.notify();
     }
@@ -984,6 +1016,98 @@ mod tests {
             .and_then(|find| find.marks.as_ref())
             .map(|cache| cache.marks.iter(0).map(|mark| mark.from..mark.to).collect())
             .unwrap_or_default()
+    }
+
+    #[gpui::test]
+    fn find_seed_keeps_the_existing_query_for_ineligible_selections(cx: &mut TestAppContext) {
+        let long = "\\".repeat(9_000);
+        let source = format!("one\r\ntwo\na\u{2028}b\nc\u{2029}d\n  \n{long}");
+        let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(source.clone(), window, cx));
+        let query = cx.update(|window, cx| {
+            super::super::bind_keys(cx);
+            editor.update(cx, |editor, cx| {
+                editor.open_find(window, cx);
+                editor.find.as_ref().unwrap().query.clone()
+            })
+        });
+        cx.simulate_input("keep");
+        let end = source.len();
+        let single = |text: &str| {
+            let start = source.find(text).unwrap();
+            EditorSelection::single(start, start + text.len())
+        };
+        for selection in [
+            EditorSelection::single(0, 0),
+            single("one\r\ntwo"),
+            single("a\u{2028}b"),
+            single("c\u{2029}d"),
+            single("  "),
+            EditorSelection::single(end - long.len(), end),
+            EditorSelection::new(
+                vec![SelectionRange::new(0, 3), SelectionRange::new(5, 8)],
+                1,
+            )
+            .unwrap(),
+        ] {
+            cx.update(|window, cx| {
+                editor.update(cx, |editor, _| {
+                    editor.view.set_selection(selection.clone()).unwrap();
+                    window.focus(&editor.focus);
+                });
+            });
+            cx.simulate_keystrokes("cmd-f");
+            cx.update(|_, cx| {
+                let editor = editor.read(cx);
+                assert_eq!(query.read(cx).text(), "keep", "{selection:?}");
+                assert_eq!(editor.view.state().selection(), &selection);
+                assert!(!editor.view.can_undo());
+            });
+        }
+    }
+
+    #[gpui::test]
+    fn find_seed_respects_regex_find_focus_and_editor_composition(cx: &mut TestAppContext) {
+        let (editor, cx) =
+            cx.add_window_view(|window, cx| Editor::new("a+ word".into(), window, cx));
+        let query = cx.update(|window, cx| {
+            super::super::bind_keys(cx);
+            editor.update(cx, |editor, cx| {
+                editor.open_find(window, cx);
+                editor.find.as_ref().unwrap().query.clone()
+            })
+        });
+        cx.simulate_input("keep");
+        cx.update(|_, cx| editor.update(cx, |editor, _| editor.set_selection(0, 2)));
+        // Cmd-F from the already focused query does not import the editor selection.
+        cx.simulate_keystrokes("cmd-f");
+        cx.update(|window, cx| {
+            assert_eq!(query.read(cx).text(), "keep");
+            editor.update(cx, |editor, _| {
+                editor.find.as_mut().unwrap().options.regexp = true;
+                window.focus(&editor.focus);
+            });
+        });
+        cx.simulate_keystrokes("cmd-f");
+        cx.update(|_, cx| {
+            assert_eq!(query.read(cx).text(), "keep");
+            assert!(editor.read(cx).find.as_ref().unwrap().options.regexp);
+        });
+        cx.simulate_keystrokes("escape");
+        cx.update(|window, cx| {
+            editor.update(cx, |editor, cx| {
+                editor.find.as_mut().unwrap().options.regexp = false;
+                editor.replace_and_mark_text_in_range(Some(0..2), "組字", Some(0..2), window, cx);
+                assert!(editor.is_composing() && !editor.selection().is_empty());
+            });
+        });
+        cx.simulate_keystrokes("cmd-f");
+        cx.update(|window, cx| {
+            let editor = editor.read(cx);
+            assert!(editor.is_composing());
+            assert!(editor.focus.is_focused(window));
+            assert!(!editor.find_is_open());
+            assert_eq!(query.read(cx).text(), "keep");
+        });
     }
 
     #[gpui::test]
