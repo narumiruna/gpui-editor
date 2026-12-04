@@ -42,7 +42,7 @@ fn document_tabs_reorder_without_selecting_closing_or_resetting_editors(cx: &mut
     let middle = fixture.document("Middle.md", "two");
     let last = fixture.document("Last.md", "three");
     let (shell, cx) = cx.add_window_view(Shell::new);
-    cx.update(|_, cx| crate::editor::bind_keys(cx));
+    bind_keys(cx, &shell);
     cx.simulate_resize(size(px(1040.), px(720.)));
     fixture.open(cx, &shell);
     for path in [&first, &middle, &last] {
@@ -82,6 +82,10 @@ fn document_tabs_reorder_without_selecting_closing_or_resetting_editors(cx: &mut
     move_drag(cx, target);
     release(cx, target);
     assert_eq!(tab_ids(cx, &shell), [c, b, a]);
+    cx.simulate_keystrokes("ctrl-tab");
+    cx.update(|_, cx| assert_eq!(shell.read(cx).selected, Some(b)));
+    cx.simulate_keystrokes("ctrl-shift-tab");
+    cx.update(|_, cx| assert_eq!(shell.read(cx).selected, Some(c)));
 
     begin_drag(cx, b);
     let target = cx
@@ -135,6 +139,197 @@ fn document_tabs_reorder_without_selecting_closing_or_resetting_editors(cx: &mut
             shell.current().unwrap().editor.read(cx).source(),
             "unsaved draft!"
         );
+    });
+}
+
+fn bind_keys(cx: &mut VisualTestContext, shell: &Entity<Shell>) {
+    cx.update(|_, cx| {
+        crate::editor::bind_keys(cx);
+        shell.read(cx).hotkeys.bindings.clone().bind(cx);
+    });
+}
+
+fn check_keyboard_tab_cycle(app: &mut TestAppContext, width: f32, height: f32, backward: bool) {
+    let fixture = Fixture::new();
+    let paths: Vec<_> = (0..8)
+        .map(|index| fixture.document(&format!("Document {index:02}.md"), "磁碟\r\n"))
+        .collect();
+    let (shell, cx) = app.add_window_view(Shell::new);
+    cx.simulate_resize(size(px(width), px(height)));
+    bind_keys(cx, &shell);
+    fixture.open(cx, &shell);
+    for path in &paths {
+        start(cx, &shell, Intent::Open(path.clone()));
+    }
+    let ids = tab_ids(cx, &shell);
+    let (last_id, last_editor) = replace_current(cx, &shell, "最後一份草稿");
+    cx.simulate_keystrokes("shift-left");
+    let last_selection = selection(cx, &last_editor);
+    let (chord, expected) = if backward {
+        ("ctrl-shift-tab", 6)
+    } else {
+        ("ctrl-tab", 0)
+    };
+    cx.simulate_keystrokes(chord);
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        let shell = shell.read(cx);
+        let current = shell.current().unwrap();
+        assert_eq!(current.id, ids[expected], "{chord} at {width}×{height}");
+        assert!(current.editor.focus_handle(cx).is_focused(window));
+        let strip = shell.tab_scroll.bounds();
+        let tab = shell.tab_scroll.bounds_for_item(expected).unwrap();
+        let offset = shell.tab_scroll.offset().x;
+        assert!(tab.left() + offset >= strip.left() && tab.right() + offset <= strip.right());
+    });
+    assert!(!cx.has_pending_prompt());
+    cx.simulate_keystrokes(if backward {
+        "ctrl-tab"
+    } else {
+        "ctrl-shift-tab"
+    });
+    cx.run_until_parked();
+    assert_eq!(tab_ids(cx, &shell), ids);
+    assert_eq!(selection(cx, &last_editor), last_selection);
+    cx.update(|window, cx| {
+        let shell = shell.read(cx);
+        assert_eq!(shell.selected, Some(last_id));
+        assert_eq!(shell.current().unwrap().editor, last_editor);
+        assert!(last_editor.focus_handle(cx).is_focused(window));
+        assert_eq!(last_editor.read(cx).source(), "最後一份草稿");
+    });
+    cx.simulate_keystrokes("secondary-z");
+    cx.update(|_, cx| assert_eq!(last_editor.read(cx).source(), "磁碟\r\n"));
+    cx.simulate_keystrokes("secondary-shift-z");
+    cx.update(|_, cx| assert_eq!(last_editor.read(cx).source(), "最後一份草稿"));
+    cx.simulate_input("繼續");
+    cx.update(|_, cx| assert!(last_editor.read(cx).source().contains("繼續")));
+    for path in paths {
+        assert_eq!(std::fs::read(path).unwrap(), "磁碟\r\n".as_bytes());
+    }
+}
+
+#[gpui::test]
+fn keyboard_tab_cycle_wraps_forward_in_a_standard_window(cx: &mut TestAppContext) {
+    check_keyboard_tab_cycle(cx, 1040., 720., false);
+}
+
+#[gpui::test]
+fn keyboard_tab_cycle_reveals_the_previous_tab_in_a_narrow_window(cx: &mut TestAppContext) {
+    check_keyboard_tab_cycle(cx, 560., 360., true);
+}
+
+#[gpui::test]
+fn keyboard_tab_cycle_respects_modal_guards_and_marked_text(app: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let (shell, cx) = app.add_window_view(Shell::new);
+    cx.simulate_resize(size(px(1040.), px(720.)));
+    bind_keys(cx, &shell);
+    cx.simulate_keystrokes("ctrl-tab ctrl-shift-tab");
+    cx.update(|_, cx| assert!(shell.read(cx).selected.is_none()));
+    fixture.open(cx, &shell);
+    start(
+        cx,
+        &shell,
+        Intent::Open(fixture.document("First.md", "one")),
+    );
+    let first = tab_ids(cx, &shell)[0];
+    cx.simulate_keystrokes("ctrl-tab ctrl-shift-tab");
+    cx.update(|_, cx| assert_eq!(shell.read(cx).selected, Some(first)));
+    start(
+        cx,
+        &shell,
+        Intent::Open(fixture.document("Second.md", "original")),
+    );
+    let (id, editor) = cx.update(|_, cx| {
+        let tab = shell.read(cx).current().unwrap();
+        (tab.id, tab.editor.clone())
+    });
+    let assert_not_switched = |cx: &mut VisualTestContext| {
+        cx.simulate_keystrokes("ctrl-tab");
+        cx.update(|_, cx| assert_eq!(shell.read(cx).selected, Some(id)));
+    };
+
+    for chord in ["tab", "shift-tab"] {
+        cx.simulate_keystrokes(chord);
+        cx.update(|_, cx| assert_eq!(shell.read(cx).selected, Some(id)));
+    }
+    cx.simulate_keystrokes("secondary-p");
+    assert!(cx.debug_bounds("command-palette").is_some());
+    assert_not_switched(cx);
+    cx.simulate_keystrokes("escape");
+    cx.update(|window, cx| shell.update(cx, |shell, cx| shell.developer_preferences(window, cx)));
+    assert_not_switched(cx);
+    cx.simulate_keystrokes("escape");
+
+    begin_drag(cx, first);
+    assert_not_switched(cx);
+    cx.update(|_, cx| assert!(cx.has_active_drag()));
+    cx.simulate_keystrokes("escape");
+    cx.update(|_, cx| assert!(!cx.has_active_drag()));
+
+    let set_operation = |cx: &mut VisualTestContext, operation| {
+        cx.update(|_, cx| {
+            shell.update(cx, |shell, cx| {
+                shell.active = operation;
+                cx.notify();
+            })
+        });
+    };
+    set_operation(cx, Some(ActiveOperation::Other));
+    assert_not_switched(cx);
+    set_operation(cx, None);
+    cx.update(|window, cx| {
+        editor.update(cx, |editor, cx| {
+            editor.replace_and_mark_text_in_range(Some(0..8), "組字", None, window, cx);
+        })
+    });
+    assert_not_switched(cx);
+    cx.update(|window, cx| {
+        editor.update(cx, |editor, cx| {
+            assert!(editor.is_composing());
+            assert_eq!(editor.source(), "組字");
+            assert!(editor.focus_handle(cx).is_focused(window));
+            editor.unmark_text(window, cx);
+        })
+    });
+    cx.simulate_keystrokes("ctrl-shift-tab");
+    cx.update(|_, cx| {
+        let shell = shell.read(cx);
+        assert_eq!(shell.selected, Some(first));
+        assert!(
+            shell.error.is_none(),
+            "the composition warning should clear"
+        );
+    });
+}
+
+#[gpui::test]
+fn keyboard_tab_cycle_keeps_go_to_line_marked_text(app: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let (shell, cx) = app.add_window_view(Shell::new);
+    bind_keys(cx, &shell);
+    fixture.open(cx, &shell);
+    for name in ["First.md", "Second.md"] {
+        start(cx, &shell, Intent::Open(fixture.document(name, "one")));
+    }
+    cx.simulate_keystrokes("cmd-alt-g");
+    let (id, input) = cx.update(|_, cx| {
+        let tab = shell.read(cx).current().unwrap();
+        (tab.id, tab.editor.read(cx).test_goto_line_input())
+    });
+    cx.update(|window, cx| {
+        input.update(cx, |input, cx| {
+            input.replace_and_mark_text_in_range(Some(0..1), "ㄧ", None, window, cx);
+        })
+    });
+    cx.simulate_keystrokes("ctrl-shift-tab");
+    cx.update(|window, cx| {
+        assert_eq!(shell.read(cx).selected, Some(id));
+        let input = input.read(cx);
+        assert!(input.focus_handle(cx).is_focused(window));
+        assert!(input.is_composing());
+        assert_eq!(input.text(), "ㄧ");
     });
 }
 

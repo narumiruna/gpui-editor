@@ -30,6 +30,32 @@ pub(super) fn strip_width(
 }
 
 impl Shell {
+    pub(super) fn cycle_document_tab(
+        &mut self,
+        forward: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let count = self.tabs.len();
+        if count < 2
+            || self.active.is_some()
+            || cx.has_active_drag()
+            || !self.allow_document_action(false, cx)
+        {
+            return;
+        }
+        let Some(index) = self
+            .tabs
+            .iter()
+            .position(|tab| Some(tab.id) == self.selected)
+        else {
+            return;
+        };
+        let step = if forward { 1 } else { count - 1 };
+        self.error = None;
+        self.select_tab(self.tabs[(index + step) % count].id, window, cx);
+    }
+
     pub(super) fn reveal_tab_at_width(
         &self,
         width: Pixels,

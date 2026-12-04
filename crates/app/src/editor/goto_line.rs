@@ -33,6 +33,17 @@ impl GotoLinePanel {
 }
 
 impl Editor {
+    pub(crate) fn goto_line_is_composing(&self, cx: &App) -> bool {
+        self.goto_line
+            .as_ref()
+            .is_some_and(|panel| panel.input.read(cx).is_composing())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_goto_line_input(&self) -> Entity<TextField> {
+        self.goto_line.as_ref().unwrap().input.clone()
+    }
+
     pub(super) fn open_goto_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.input_enabled || self.is_composing() || self.find_is_composing(cx) {
             return;
