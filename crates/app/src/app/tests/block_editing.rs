@@ -295,6 +295,91 @@ fn block_editing_escape_previews_mermaid_in_a_narrow_window(app: &mut TestAppCon
     });
 }
 
+fn escape_inline_formula(app: &mut TestAppContext, width: f32, height: f32, suffix: &str) {
+    let fixture = Fixture::new();
+    let prefix = "# 筆記\r\n\r\n示例：";
+    let original = format!("{prefix}${INITIAL_FORMULA}${suffix}");
+    let path = fixture.document("note.md", &original);
+    let (shell, cx) = open_fixture(app, &fixture);
+    cx.simulate_resize(size(px(width), px(height)));
+    let editor = current(cx, &shell);
+    let offset = prefix.len();
+
+    change_preview_source(cx, &editor, offset, INVALID_FORMULA);
+    let invalid = format!("{prefix}${INVALID_FORMULA}${suffix}");
+    cx.update(|_, cx| assert_eq!(editor.read(cx).source(), invalid));
+    cx.simulate_keystrokes("escape");
+    cx.update(|_, cx| {
+        let editor = editor.read(cx);
+        assert!(
+            !editor.test_source_frame_is_visible(),
+            "Esc left inline formula source open at {width}×{height}"
+        );
+        assert_eq!(editor.source(), invalid);
+        assert!(matches!(
+            editor.test_painted_item(offset).1,
+            TestPaint::Text("Invalid formula — click to edit")
+        ));
+    });
+
+    change_preview_source(cx, &editor, offset, REPAIRED_FORMULA);
+    let draft = format!("{prefix}${REPAIRED_FORMULA}${suffix}");
+    cx.simulate_keystrokes("escape");
+    cx.update(|window, cx| {
+        let editor = editor.read(cx);
+        assert!(editor.focus_handle(cx).is_focused(window));
+        assert_eq!(editor.source(), draft);
+    });
+    assert_inline_formula_preview(cx, &editor, offset);
+    let caret = draft[..draft.len() - suffix.len()].encode_utf16().count();
+    assert_eq!(selection(cx, &editor), caret..caret);
+    assert_eq!(fs::read(&path).unwrap(), original.as_bytes());
+
+    cx.simulate_input("後續文字");
+    let expected = format!("{prefix}${REPAIRED_FORMULA}$後續文字{suffix}");
+    cx.update(|_, cx| assert_eq!(editor.read(cx).source(), expected));
+    assert_inline_formula_preview(cx, &editor, offset);
+    cx.simulate_keystrokes("secondary-s");
+    cx.run_until_parked();
+    assert_eq!(fs::read(&path).unwrap(), expected.as_bytes());
+    let reopened = reopen(cx, &shell, &expected);
+    assert_inline_formula_preview(cx, &reopened, offset);
+    if let Some(second) = expected.find("$z$") {
+        cx.update(|_, cx| {
+            assert!(matches!(
+                reopened.read(cx).test_painted_item(second).1,
+                TestPaint::Graphic(_)
+            ));
+        });
+    }
+}
+
+fn assert_inline_formula_preview(
+    cx: &mut VisualTestContext,
+    editor: &Entity<Editor>,
+    offset: usize,
+) {
+    cx.update(|window, cx| {
+        let editor = editor.read(cx);
+        assert!(!editor.test_source_frame_is_visible());
+        let TestPaint::Graphic(image) = editor.test_painted_item(offset).1 else {
+            panic!("expected a rendered inline formula");
+        };
+        let raster = render_math(REPAIRED_FORMULA, false, window.scale_factor()).unwrap();
+        assert_eq!(image.as_bytes(0).unwrap(), raster.bgra);
+    });
+}
+
+#[gpui::test]
+fn block_editing_escape_previews_inline_math_before_another_formula(app: &mut TestAppContext) {
+    escape_inline_formula(app, 1040., 720., " 和 $z$。\r\n");
+}
+
+#[gpui::test]
+fn block_editing_escape_previews_inline_math_at_the_end(app: &mut TestAppContext) {
+    escape_inline_formula(app, 560., 360., "");
+}
+
 fn assert_formula_preview(
     cx: &mut VisualTestContext,
     editor: &Entity<Editor>,

@@ -564,14 +564,17 @@ impl Editor {
         }
     }
 
-    fn preview_source_block(&mut self, cx: &mut Context<Self>) -> bool {
+    fn preview_active_source(&mut self, cx: &mut Context<Self>) -> bool {
         if !self.input_enabled || self.view.state().read_only() || self.is_composing() {
             return false;
         }
-        let Some(block) = self.active.as_ref().filter(|section| {
+        let Some(active) = self.active.as_ref().filter(|section| {
             matches!(
                 section.kind,
-                SectionKind::DisplayMath | SectionKind::FrontMatter | SectionKind::Mermaid
+                SectionKind::InlineMath
+                    | SectionKind::DisplayMath
+                    | SectionKind::FrontMatter
+                    | SectionKind::Mermaid
             ) && section.content.end < section.source.end
                 && self.source().is_char_boundary(section.source.end)
         }) else {
@@ -582,11 +585,11 @@ impl Editor {
             .markdown()
             .sections()
             .iter()
-            .any(|section| section.kind == block.kind && section.source == block.source)
+            .any(|section| section.kind == active.kind && section.source == active.source)
         {
             return false;
         }
-        self.finish_active_with_selection(block.source.end, block.source.end);
+        self.finish_active_with_selection(active.source.end, active.source.end);
         self.upstream = false;
         self.preferred_x = None;
         self.reveal_caret = true;
@@ -1747,7 +1750,7 @@ impl Editor {
                         && editor.focus.is_focused(window)
                         && ((event.keystroke.key == "escape"
                             && !event.keystroke.modifiers.modified()
-                            && editor.preview_source_block(cx))
+                            && editor.preview_active_source(cx))
                             || editor.keyboard_inline_format(&event.keystroke, cx))
                     {
                         window.prevent_default();
@@ -3798,57 +3801,72 @@ mod tests {
     ) {
         use gpui_editor_codemirror::transaction_filter;
 
-        let source = "章節\r\n\r\n$$\r\nx^2\r\n$$\r\n\r\n正文";
-        let filter = transaction_filter(|_, transaction| {
-            if transaction.changes().is_empty() && transaction.selection().is_some() {
-                Err(EditError::InvalidSelection)
-            } else {
-                Ok(transaction)
-            }
-        });
-        let (editor, cx) = cx.add_window_view(|window, cx| {
-            Editor::with_native_extensions(source.into(), filter, window, cx).unwrap()
-        });
-        cx.update(|window, cx| {
-            bind_keys(cx);
-            editor.update(cx, |editor, cx| {
-                let formula = editor
-                    .markdown()
-                    .sections()
-                    .into_iter()
-                    .find(|section| section.kind == SectionKind::DisplayMath)
-                    .unwrap();
-                editor.activate(formula, false, cx);
-                let start = source.find("x^2").unwrap();
-                editor.set_selection(start, start + 1);
-                window.focus(&editor.focus);
+        for (source, kind, after) in [
+            (
+                "章節\r\n\r\n公式 $x^2$ 正文",
+                SectionKind::InlineMath,
+                " 正文",
+            ),
+            (
+                "章節\r\n\r\n$$\r\nx^2\r\n$$\r\n\r\n正文",
+                SectionKind::DisplayMath,
+                "\r\n\r\n正文",
+            ),
+        ] {
+            let filter = transaction_filter(|_, transaction| {
+                if transaction.changes().is_empty() && transaction.selection().is_some() {
+                    Err(EditError::InvalidSelection)
+                } else {
+                    Ok(transaction)
+                }
             });
-        });
-        cx.simulate_input("y");
-        let (revision, undo_depth) = cx.update(|_, cx| {
-            let editor = editor.read(cx);
-            assert!(editor.active.is_some());
-            (editor.view.revision(), editor.view.undo_depth())
-        });
-        cx.simulate_keystrokes("escape");
-        let draft = source.replace("x^2", "y^2");
-        cx.update(|_, cx| {
-            let editor = editor.read(cx);
-            assert!(editor.active.is_none());
-            assert_eq!(editor.source(), draft);
-            assert_eq!(editor.cursor(), draft.find("\r\n\r\n正文").unwrap());
-            assert_eq!(editor.view.revision(), revision);
-            assert_eq!(editor.view.undo_depth(), undo_depth);
-        });
-        cx.simulate_keystrokes("secondary-z");
-        cx.update(|_, cx| assert_eq!(editor.read(cx).source(), source));
-        cx.simulate_keystrokes("secondary-shift-z");
-        cx.update(|_, cx| assert_eq!(editor.read(cx).source(), draft));
+            let (editor, cx) = cx.add_window_view(|window, cx| {
+                Editor::with_native_extensions(source.into(), filter, window, cx).unwrap()
+            });
+            cx.update(|window, cx| {
+                bind_keys(cx);
+                editor.update(cx, |editor, cx| {
+                    let formula = editor
+                        .markdown()
+                        .sections()
+                        .into_iter()
+                        .find(|section| section.kind == kind)
+                        .unwrap();
+                    editor.activate(formula, false, cx);
+                    let start = source.find("x^2").unwrap();
+                    editor.set_selection(start, start + 1);
+                    window.focus(&editor.focus);
+                });
+            });
+            cx.simulate_input("y");
+            let (revision, undo_depth) = cx.update(|_, cx| {
+                let editor = editor.read(cx);
+                assert!(editor.active.is_some());
+                (editor.view.revision(), editor.view.undo_depth())
+            });
+            cx.simulate_keystrokes("shift-escape");
+            cx.update(|_, cx| assert!(editor.read(cx).active.is_some()));
+            cx.simulate_keystrokes("escape");
+            let draft = source.replace("x^2", "y^2");
+            cx.update(|_, cx| {
+                let editor = editor.read(cx);
+                assert!(editor.active.is_none());
+                assert_eq!(editor.source(), draft);
+                assert_eq!(editor.cursor(), draft.find(after).unwrap());
+                assert_eq!(editor.view.revision(), revision);
+                assert_eq!(editor.view.undo_depth(), undo_depth);
+            });
+            cx.simulate_keystrokes("secondary-z");
+            cx.update(|_, cx| assert_eq!(editor.read(cx).source(), source));
+            cx.simulate_keystrokes("secondary-shift-z");
+            cx.update(|_, cx| assert_eq!(editor.read(cx).source(), draft));
+        }
     }
 
     #[gpui::test]
-    fn source_block_escape_leaves_marked_text_untouched(cx: &mut TestAppContext) {
+    fn source_escape_leaves_marked_text_untouched(cx: &mut TestAppContext) {
         for (source, kind) in [
+            ("Before $x^2$ after", SectionKind::InlineMath),
             ("$$\nx^2\n$$", SectionKind::DisplayMath),
             ("---\ntitle: Draft\n---", SectionKind::FrontMatter),
             (
@@ -3881,9 +3899,10 @@ mod tests {
     }
 
     #[gpui::test]
-    fn source_block_escape_keeps_inline_unclosed_and_frozen_source(cx: &mut TestAppContext) {
+    fn source_escape_keeps_unrelated_unclosed_and_frozen_source(cx: &mut TestAppContext) {
         for (source, kind, freeze) in [
-            ("$x^2$", SectionKind::InlineMath, false),
+            ("[link](https://example.com)", SectionKind::Link, false),
+            ("$x^2$", SectionKind::InlineMath, true),
             (
                 "```mermaid\nflowchart LR\nA --> B",
                 SectionKind::DraftCode,
@@ -3917,8 +3936,9 @@ mod tests {
     }
 
     #[gpui::test]
-    fn source_block_escape_does_not_use_a_stale_closing_delimiter(cx: &mut TestAppContext) {
+    fn source_escape_does_not_use_a_stale_closing_delimiter(cx: &mut TestAppContext) {
         for (source, body, inserted) in [
+            ("Before $x^2$ after", "x^2", "y$ and text"),
             (
                 "---\ntitle: Draft\n---\n\nAfter",
                 "title: Draft",
