@@ -1,3 +1,27 @@
+## 0.4.1
+
+### Patch Changes
+
+- Open a file or folder from the Terminal by passing its path when you start GPUI Editor.
+
+- Show the assigned keyboard shortcuts on the right side of the Command Palette.
+
+- Press Enter twice at the end of an editable Markdown code block to continue writing below it without using the mouse.
+
+- Open Find with a single-line editor selection to search for that text without retyping it.
+
+- Use Cmd-B and Cmd-I on macOS, or Ctrl-B and Ctrl-I on Windows, to format selected Markdown prose without using the toolbar.
+
+- Press Ctrl-Tab or Ctrl-Shift-Tab to switch between open documents without saving.
+
+- Press Escape while editing a display formula to show its preview and move the caret after it without saving.
+
+- Press Escape when editing an inline formula to preview it and continue writing after it without saving.
+
+- Press Escape while editing front matter or a Mermaid block to show its preview without saving.
+
+- Update the bundled CodeMirror editor core to codemirror-rs 0.1.5.
+
 ## 0.4.0
 
 ### Minor Changes
