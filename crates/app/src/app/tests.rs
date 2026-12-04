@@ -1390,6 +1390,100 @@ fn sidebar_recent_and_pins_follow_successful_opens_and_workspace_changes(cx: &mu
     });
 }
 
+fn keyboard_outline(app: &mut TestAppContext, width: f32, height: f32, rows: usize, key: &str) {
+    let fixture = Fixture::new();
+    let disk = "# Original\r\n";
+    let path = fixture.document("note.md", disk);
+    let (shell, cx) = app.add_window_view(Shell::new);
+    cx.simulate_resize(size(px(width), px(height)));
+    cx.update(|_, cx| editor::bind_keys(cx));
+    fixture.open(cx, &shell);
+    start(cx, &shell, Intent::Open(path.clone()));
+    let intro = "第一段\r\n\r\n";
+    let section = format!(
+        "## 同名標題\r\n\r\n{}",
+        "Body paragraph.\r\n\r\n".repeat(20)
+    );
+    let draft = format!("{intro}{}", section.repeat(16));
+    let (_, editor) = replace_current(cx, &shell, &draft);
+    cx.simulate_keystrokes("secondary-a left shift-right");
+    let selected = selection(cx, &editor);
+    assert_eq!(selected, 0..1);
+    let initial_scroll = cx.update(|_, cx| editor.read(cx).vertical_scroll_offset());
+
+    click_tool(cx, "sidebar-tab-Outline");
+    cx.simulate_keystrokes("tab tab");
+    for _ in 0..=rows {
+        cx.simulate_keystrokes("down");
+    }
+    cx.simulate_keystrokes("up");
+    let list = cx.debug_bounds("document-outline").unwrap();
+    let row = tab_selector("outline-heading", rows);
+    let row_visible = |cx: &mut VisualTestContext| {
+        let bounds = cx.debug_bounds(row).unwrap();
+        bounds.top() >= list.top() && bounds.bottom() <= list.bottom()
+    };
+    let release = |cx: &mut VisualTestContext| {
+        cx.simulate_event(gpui::KeyUpEvent {
+            keystroke: gpui::Keystroke::parse(key).unwrap(),
+        });
+        cx.run_until_parked();
+    };
+    assert!(row_visible(cx));
+    if height == 360. {
+        cx.simulate_event(ScrollWheelEvent {
+            position: list.center(),
+            delta: ScrollDelta::Pixels(point(px(0.), px(1_000.))),
+            modifiers: Modifiers::none(),
+            touch_phase: TouchPhase::Moved,
+        });
+        cx.run_until_parked();
+        assert!(!row_visible(cx));
+        cx.simulate_keystrokes(key);
+        release(cx);
+        assert!(row_visible(cx));
+    }
+    cx.update(|_, cx| assert_eq!(editor.read(cx).vertical_scroll_offset(), initial_scroll));
+    cx.simulate_keystrokes(key);
+    cx.simulate_event(gpui::KeyDownEvent {
+        keystroke: gpui::Keystroke::parse(key).unwrap(),
+        is_held: true,
+    });
+    cx.update(|_, cx| assert_eq!(editor.read(cx).vertical_scroll_offset(), initial_scroll));
+    release(cx);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        let editor = editor.read(cx);
+        assert!(
+            editor.vertical_scroll_offset() < initial_scroll,
+            "keyboard Outline did not reveal a heading at {width}×{height}"
+        );
+        assert_eq!(editor.source(), draft);
+        assert!(editor.focus_handle(cx).is_focused(window));
+        let content = intro.len() + section.len() * rows + "## ".len();
+        let point = editor.test_painted_item(content).0;
+        assert!(
+            (px(0.)..=window.viewport_size().height).contains(&point.y),
+            "the selected heading is not visible"
+        );
+    });
+    assert_eq!(selection(cx, &editor), selected);
+    assert_eq!(fs::read(path).unwrap(), disk.as_bytes());
+    cx.simulate_keystrokes("secondary-z");
+    cx.update(|_, cx| assert_eq!(editor.read(cx).source(), disk));
+}
+
+#[gpui::test]
+fn keyboard_outline_reveals_a_heading_in_a_standard_window(app: &mut TestAppContext) {
+    keyboard_outline(app, 1040., 720., 2, "enter");
+}
+
+#[gpui::test]
+fn keyboard_outline_scrolls_through_headings_in_a_narrow_window(app: &mut TestAppContext) {
+    keyboard_outline(app, 560., 360., 13, "space");
+}
+
 #[gpui::test]
 fn sidebar_outline_tracks_drafts_and_tab_changes(cx: &mut TestAppContext) {
     let fixture = Fixture::new();
