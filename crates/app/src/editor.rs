@@ -1742,12 +1742,13 @@ impl Editor {
             .track_focus(&self.focus)
             .on_key_down(
                 cx.listener(|editor, event: &gpui::KeyDownEvent, window, cx| {
-                    // Let the existing Escape action and Shell capture handle temporary controls first.
-                    if event.keystroke.key == "escape"
-                        && !event.keystroke.modifiers.modified()
-                        && !window.default_prevented()
+                    // Bound commands and Shell capture run before these editor fallbacks.
+                    if !window.default_prevented()
                         && editor.focus.is_focused(window)
-                        && editor.preview_source_block(cx)
+                        && ((event.keystroke.key == "escape"
+                            && !event.keystroke.modifiers.modified()
+                            && editor.preview_source_block(cx))
+                            || editor.keyboard_inline_format(&event.keystroke, cx))
                     {
                         window.prevent_default();
                         cx.stop_propagation();
