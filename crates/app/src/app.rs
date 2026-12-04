@@ -522,7 +522,7 @@ impl Render for Shell {
                 }),
             )
             .when(self.sidebar.visible, |el| {
-                el.child(self.sidebar(sidebar_width, controls, theme, picker.as_ref(), cx))
+                el.child(self.sidebar(sidebar_width, controls, theme, picker.as_ref(), window, cx))
             })
             .child(self.editor_pane(controls, theme, picker.as_ref(), cx))
             .children(self.developer_layer(picker, theme, cx))

@@ -19,9 +19,11 @@ use crate::{
 };
 
 mod navigation;
+mod outline;
 mod search;
 mod strip;
 
+use outline::Outline;
 use search::Search;
 use strip::View;
 
@@ -57,7 +59,7 @@ pub(super) struct Sidebar {
     scroll: ScrollHandle,
     recent_scroll: ScrollHandle,
     pins_scroll: ScrollHandle,
-    outline_scroll: ScrollHandle,
+    outline: Outline,
     view: View,
     order: [View; 5],
     recent: Vec<PathBuf>,
@@ -75,7 +77,7 @@ impl Sidebar {
             scroll: ScrollHandle::new(),
             recent_scroll: ScrollHandle::new(),
             pins_scroll: ScrollHandle::new(),
-            outline_scroll: ScrollHandle::new(),
+            outline: Outline::new(window, cx),
             view: View::Tree,
             order: View::DEFAULT_ORDER,
             recent: Vec::new(),
@@ -100,7 +102,7 @@ impl Sidebar {
         self.scroll = ScrollHandle::new();
         self.recent_scroll = ScrollHandle::new();
         self.pins_scroll = ScrollHandle::new();
-        self.outline_scroll = ScrollHandle::new();
+        self.outline.reset();
         self.recent.clear();
         self.pins.clear();
         self.search = Search::new(window, cx);
@@ -171,6 +173,7 @@ impl Shell {
         native_controls: Pixels,
         theme: Theme,
         picker: Option<&Picker>,
+        window: &Window,
         cx: &Context<Self>,
     ) -> Div {
         let tools = div()
@@ -189,7 +192,9 @@ impl Shell {
             View::Recent | View::Pins => self
                 .sidebar_paths(self.sidebar.view, theme, picker, cx)
                 .into_any_element(),
-            View::Outline => self.sidebar_outline(theme, picker, cx).into_any_element(),
+            View::Outline => self
+                .sidebar_outline(theme, picker, window, cx)
+                .into_any_element(),
             View::Search => self.sidebar_search(theme, picker, cx).into_any_element(),
         };
         Picker::mark(
