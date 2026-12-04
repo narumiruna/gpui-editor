@@ -16,6 +16,9 @@ use crate::{
 };
 
 const MAX_BYTES: usize = 16 * 1024;
+const LINE_BREAKS: [char; 7] = [
+    '\n', '\r', '\x0B', '\x0C', '\u{0085}', '\u{2028}', '\u{2029}',
+];
 const FEEDBACK_CONTEXT: &str = "FeedbackTextField";
 const SEARCH_CONTEXT: &str = "SearchTextField";
 const PALETTE_CONTEXT: &str = "PaletteTextField";
@@ -202,6 +205,19 @@ impl TextField {
         self.layout.as_ref().expect("painted field").colors
     }
 
+    pub(crate) fn accepts_single_line(text: &str) -> bool {
+        text.len() <= MAX_BYTES
+            && !text
+                .chars()
+                .any(|ch| ch.is_control() || LINE_BREAKS.contains(&ch))
+    }
+
+    pub(crate) fn replace_with_selected_line(&mut self, text: &str, cx: &mut Context<Self>) {
+        if Self::accepts_single_line(text) && self.replace(0..self.text.len(), text, cx).is_some() {
+            self.anchor = 0;
+        }
+    }
+
     pub(crate) fn set_editable(&mut self, editable: bool, cx: &mut Context<Self>) {
         self.editable = editable;
         cx.notify();
@@ -365,9 +381,6 @@ impl Focusable for TextField {
 }
 
 fn single_line(text: &str) -> Cow<'_, str> {
-    const LINE_BREAKS: [char; 7] = [
-        '\n', '\r', '\x0B', '\x0C', '\u{0085}', '\u{2028}', '\u{2029}',
-    ];
     if text.contains(LINE_BREAKS) {
         // Replace one code unit at a time to preserve the IME's UTF-16 offsets.
         Cow::Owned(text.replace(LINE_BREAKS, " "))

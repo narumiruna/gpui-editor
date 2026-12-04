@@ -114,6 +114,59 @@ fn answer(cx: &mut VisualTestContext, button: &str) {
     cx.run_until_parked();
 }
 
+fn find_from_selection(app: &mut TestAppContext, term: &str, width: f32, height: f32) {
+    let fixture = Fixture::new();
+    let path = fixture.document("note.md", "Disk copy\r\n");
+    let (shell, cx) = app.add_window_view(Shell::new);
+    cx.simulate_resize(size(px(width), px(height)));
+    cx.update(|_, cx| editor::bind_keys(cx));
+    fixture.open(cx, &shell);
+    start(cx, &shell, Intent::Open(path.clone()));
+    let before_match = format!("{term}\r\n\r\n另一項 ");
+    let draft = format!("{before_match}{term}");
+    let (_, editor) = replace_current(cx, &shell, &draft);
+    cx.run_until_parked();
+    cx.simulate_keystrokes("secondary-a left");
+    for _ in term.chars() {
+        cx.simulate_keystrokes("shift-right");
+    }
+    let term_len = term.encode_utf16().count();
+    assert_eq!(selection(cx, &editor), 0..term_len);
+    cx.simulate_keystrokes("cmd-f");
+    assert!(cx.debug_bounds("document-find-panel").is_some());
+    assert_eq!(selection(cx, &editor), 0..term_len);
+    cx.simulate_keystrokes("enter");
+    let start = before_match.encode_utf16().count();
+    assert_eq!(
+        selection(cx, &editor),
+        start..start + term_len,
+        "Find did not use the selected text at {width}×{height}"
+    );
+
+    cx.simulate_keystrokes("escape cmd-f");
+    cx.simulate_input("另一項");
+    cx.simulate_keystrokes("enter escape");
+    let earlier = format!("{term}\r\n\r\n").encode_utf16().count();
+    assert_eq!(selection(cx, &editor), earlier..earlier + 3);
+    cx.update(|window, cx| {
+        let editor = editor.read(cx);
+        assert!(editor.focus_handle(cx).is_focused(window));
+        assert!(!editor.find_is_open());
+        assert_eq!(editor.source(), draft);
+    });
+    assert_eq!(fs::read(path).unwrap(), b"Disk copy\r\n");
+}
+
+#[gpui::test]
+fn document_find_prefills_selected_unicode_in_a_standard_window(app: &mut TestAppContext) {
+    find_from_selection(app, "繁體🐱", 1040., 720.);
+}
+
+#[gpui::test]
+fn document_find_prefills_literal_backslashes_in_a_narrow_window(app: &mut TestAppContext) {
+    find_from_selection(app, r"路徑\n", 560., 360.);
+}
+
 #[gpui::test]
 fn document_find_uses_the_draft_and_replaces_all_in_one_undo_step(cx: &mut TestAppContext) {
     const DRAFT: &str = "🐱 cat\r\n\r\nCat and catalog";

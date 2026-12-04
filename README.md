@@ -98,7 +98,7 @@ Undo reverses a run of typing in one step. A pause of one second or more, moving
 
 ### Edit Markdown
 
-- Press `Cmd-F` to find text in the current draft, including unsaved edits. The editor marks matches in the visible text. Use `Enter` or `Shift-Enter` in the Find field, or `Cmd-G` or `Cmd-Shift-G` in the editor, to select the next or previous match. `Esc` in the panel closes it and returns focus to the editor.
+- Press `Cmd-F` to find text in the current draft, including unsaved edits. Select one short line or part of a line in the editor before pressing `Cmd-F` to use it as the query. Type to replace the filled query. With **Regex** on, Find keeps the previous query. The editor marks matches in the visible text. Use `Enter` or `Shift-Enter` in the Find field, or `Cmd-G` or `Cmd-Shift-G` in the editor, to select the next or previous match. `Esc` in the panel closes it and returns focus to the editor.
 - Press `Cmd-D` to add the next occurrence or `Cmd-Shift-L` to select all occurrences of the selected text. In Find, choose **Select all matches** to select matches of the query. Edits apply to every selection in one undo step or make no change if a selection is read-only. Press `Esc` to keep only the primary selection.
 - Press `Cmd-Option-G` to go to a line. Enter an absolute line, a relative offset such as `+5`, or a percentage. Add a zero-based column after `:`.
 - Use **Replace…** in the Find panel to replace the selected match or all matches. **Replace All** is one undo step. If any match cannot be edited under the Markdown rules, **Replace All** does not change the draft. Use the sidebar **Search** to search other saved files.

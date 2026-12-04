@@ -1894,7 +1894,9 @@ impl Editor {
                     cx.propagate();
                 }
             }))
-            .on_action(cx.listener(|editor, _: &OpenFind, window, cx| editor.open_find(window, cx)))
+            .on_action(cx.listener(|editor, _: &OpenFind, window, cx| {
+                editor.open_find_from_selection(window, cx);
+            }))
             .on_action(
                 cx.listener(|editor, _: &OpenGotoLine, window, cx| {
                     editor.open_goto_line(window, cx)
