@@ -2,7 +2,8 @@ use std::{borrow::Cow, ops::Range, sync::Arc};
 
 use gpui::Context;
 use gpui_editor_codemirror::{
-    Change, ChangeSet, EditorSelection, EditorState, TAB_SIZE, Text, Transaction,
+    ALLOW_MULTIPLE_SELECTIONS, Change, ChangeSet, EditorSelection, EditorState, Extension,
+    TAB_SIZE, Text, Transaction,
     language::{
         StreamSettings,
         markdown::{
@@ -212,8 +213,15 @@ impl Editor {
         if text.len() != scope.len() {
             return None;
         }
-        EditorState::create_from_text(text, Some(local), TAB_SIZE.of(self.view.state().tab_size()))
-            .ok()
+        EditorState::create_from_text(
+            text,
+            Some(local),
+            Extension::group([
+                TAB_SIZE.of(self.view.state().tab_size()),
+                ALLOW_MULTIPLE_SELECTIONS.of(true),
+            ]),
+        )
+        .ok()
     }
 
     pub(super) fn apply_local_source_edit(

@@ -168,7 +168,7 @@ impl Editor {
             }
         }
         self.finish_typing();
-        let check = super::preserve_markdown_edit(&transaction, receipt);
+        let check = super::preserve_markdown_edit(&transaction, self.source().len(), receipt);
         if self
             .view
             .update_checked(transaction, None, check, |_| (None, None))

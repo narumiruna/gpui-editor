@@ -239,21 +239,15 @@ fn chromium_javascript_syntax_layers_reconfigure_in_standalone_and_fence(cx: &mu
 #[gpui::test]
 fn standalone_layers_use_verified_json_scope_and_keep_syntect_fallback(cx: &mut TestAppContext) {
     const SOURCE: &str = "{ \"字\": 42 }\r\n";
-    const SCOPED: HighlightStyle<'static> = HighlightStyle::define(&[HighlightRule::new(
-        &[HighlightSelector::new("number")],
-        HighlightProperties {
-            foreground: Some(Color::from_rgba32(0x304050ff)),
-            bold: false,
-            italic: false,
-            text_decoration: None,
-        },
-    )])
-    .with_all(HighlightProperties {
-        foreground: None,
-        bold: false,
-        italic: false,
-        text_decoration: Some(TextDecoration::Underline),
-    });
+    const SCOPED: HighlightStyle<'static> =
+        gpui_editor_codemirror::static_highlight_style!(&[HighlightRule::new(
+            &[HighlightSelector::new("number")],
+            HighlightProperties::color(Color::from_rgba32(0x304050ff)),
+        )])
+        .with_all(HighlightProperties {
+            text_decoration: Some(TextDecoration::Underline),
+            ..HighlightProperties::EMPTY
+        });
     let layers = Compartment::new();
     let (editor, cx) = cx.add_window_view(|window, cx| {
         let mut editor = Editor::with_native_extensions(

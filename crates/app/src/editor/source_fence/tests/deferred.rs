@@ -36,12 +36,7 @@ const fn string_rule(color: u32) -> HighlightRule<'static> {
     const STRING: &[HighlightSelector<'_>] = &[HighlightSelector::new("string")];
     HighlightRule::new(
         STRING,
-        HighlightProperties {
-            foreground: Some(Color::from_rgba32(color << 8 | 0xff)),
-            bold: false,
-            italic: false,
-            text_decoration: None,
-        },
+        HighlightProperties::color(Color::from_rgba32(color << 8 | 0xff)),
     )
 }
 

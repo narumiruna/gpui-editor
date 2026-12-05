@@ -145,11 +145,12 @@ impl Editor {
             .with_selection(selection.clone())
             .with_user_event("input.complete")
             .isolate_history(HistoryIsolation::Full);
+        let source_len = self.source().len();
         let applied = self.view.update_checked(
             transaction,
             self.active.clone(),
             |accepted| {
-                if accepted.changes() != &item.changes
+                if !crate::editor::same_edit(&item.changes, accepted.changes(), source_len)?
                     || accepted.selection() != Some(&selection)
                     || !accepted.effects().is_empty()
                     || accepted.scroll_into_view()

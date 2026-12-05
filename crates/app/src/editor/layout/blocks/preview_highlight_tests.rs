@@ -24,19 +24,20 @@ const CUSTOM_NUMBER: u32 = 0x93283b;
 const fn rule(tag: &'static [HighlightSelector<'static>], color: u32) -> HighlightRule<'static> {
     HighlightRule::new(
         tag,
-        HighlightProperties {
-            foreground: Some(Color::from_rgba32(color << 8 | 0xff)),
-            bold: false,
-            italic: false,
-            text_decoration: None,
-        },
+        HighlightProperties::color(Color::from_rgba32(color << 8 | 0xff)),
     )
 }
 
 const STRING_STYLE: HighlightStyle<'static> =
-    HighlightStyle::define(&[rule(&[HighlightSelector::new("string")], CUSTOM_STRING)]);
+    gpui_editor_codemirror::static_highlight_style!(&[rule(
+        &[HighlightSelector::new("string")],
+        CUSTOM_STRING
+    )]);
 const NUMBER_STYLE: HighlightStyle<'static> =
-    HighlightStyle::define(&[rule(&[HighlightSelector::new("number")], CUSTOM_NUMBER)]);
+    gpui_editor_codemirror::static_highlight_style!(&[rule(
+        &[HighlightSelector::new("number")],
+        CUSTOM_NUMBER
+    )]);
 
 fn assert_token_color(case: &str, line: &ShapedLine, token: &str, color: Rgba) {
     // GPUI's Debug output exposes the decoration runs consumed by ShapedLine::paint.

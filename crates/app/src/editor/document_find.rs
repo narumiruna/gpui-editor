@@ -366,7 +366,7 @@ impl Editor {
             .with_user_event("select.search")
             .with_add_to_history(false)
             .isolate_history(HistoryIsolation::Before);
-        let check = super::preserve_markdown_edit(&transaction, None);
+        let check = super::preserve_markdown_edit(&transaction, self.source().len(), None);
         let active = (!leave_active).then(|| self.active.clone()).flatten();
         let Ok(active) = self
             .view
@@ -504,7 +504,7 @@ impl Editor {
         let transaction = Transaction::new(changes)
             .with_effects([replacements_announcement(self.view.state(), count)])
             .with_user_event("input.replace.all");
-        let check = super::preserve_markdown_edit(&transaction, None);
+        let check = super::preserve_markdown_edit(&transaction, self.source().len(), None);
         if self
             .view
             .update_checked(transaction, self.active.clone(), check, |_| (None, None))
