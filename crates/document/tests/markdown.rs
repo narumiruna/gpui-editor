@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use gpui_editor_document::{EditError, Markdown, SectionKind};
+use gpui_editor_document::{EditError, Markdown, Section, SectionKind};
 
 #[test]
 fn deleting_formatted_content_expands_the_range_to_include_delimiters() {
@@ -64,6 +64,39 @@ fn inserting_into_an_empty_mermaid_block_adds_only_a_missing_line_ending() {
                 assert!(matches!(replacement, Cow::Owned(text) if text == expected));
             } else {
                 assert!(matches!(replacement, Cow::Borrowed(text) if text == body));
+            }
+        }
+    }
+}
+
+#[test]
+fn an_active_empty_code_fence_adds_only_a_missing_line_ending() {
+    for ending in ["\n", "\r\n"] {
+        let opener = format!("~~~rust{ending}");
+        for empty_line in ["", ending] {
+            let source = format!("{opener}{empty_line}~~~{ending}{ending}After");
+            let markdown = Markdown::new(&source);
+            let preview = markdown.sections().remove(0);
+            let caret = opener.len()..opener.len();
+            assert_eq!(preview.content, caret);
+            assert_eq!(
+                markdown.plan_replacement(caret.clone(), "字", None),
+                Err(EditError::ReadOnly)
+            );
+
+            let active = Section::new(
+                SectionKind::DraftCode,
+                preview.source.clone(),
+                preview.source,
+            );
+            let (range, replacement) = markdown
+                .plan_replacement(caret.clone(), "字", Some(&active))
+                .unwrap();
+            assert_eq!(range, caret);
+            if empty_line.is_empty() {
+                assert_eq!(replacement, format!("字{ending}"));
+            } else {
+                assert_eq!(replacement, "字");
             }
         }
     }

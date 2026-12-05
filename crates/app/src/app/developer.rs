@@ -42,6 +42,7 @@ struct PreferencesPanel {
 enum PreferencesTab {
     Developer,
     Hotkeys,
+    Appearance,
 }
 
 impl PreferencesTab {
@@ -49,6 +50,7 @@ impl PreferencesTab {
         match self {
             Self::Developer => "Developer",
             Self::Hotkeys => "Hotkeys",
+            Self::Appearance => "Appearance",
         }
     }
 }
@@ -641,6 +643,32 @@ impl Shell {
         let content = match preferences.tab {
             PreferencesTab::Hotkeys => self.hotkeys_panel(theme, cx),
             PreferencesTab::Developer => self.developer_controls(cx),
+            PreferencesTab::Appearance => {
+                let settings = &self.appearance;
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .gap_2()
+                    .child(
+                        button(
+                            if settings.show_scrollbar {
+                                "Show scrollbar: On"
+                            } else {
+                                "Show scrollbar: Off"
+                            },
+                            !settings.saving,
+                        )
+                        .tab_index(0)
+                        .border_1()
+                        .border_color(theme.border)
+                        .focus(move |style| style.border_color(theme.accent))
+                        .on_click(cx.listener(|shell, _, _, cx| shell.toggle_scrollbar(cx))),
+                    )
+                    .when_some(settings.notice, |el, notice| {
+                        el.child(div().text_color(theme.error).child(notice))
+                    })
+            }
         };
         let focus = preferences.focus.clone();
         sheet(
@@ -672,8 +700,13 @@ impl Shell {
                     }
                 })
                 .child(
-                    row().children([PreferencesTab::Developer, PreferencesTab::Hotkeys].map(
-                        |tab| {
+                    row().children(
+                        [
+                            PreferencesTab::Developer,
+                            PreferencesTab::Hotkeys,
+                            PreferencesTab::Appearance,
+                        ]
+                        .map(|tab| {
                             let selected = tab == preferences.tab;
                             let label = tab.label();
                             div()
@@ -705,8 +738,8 @@ impl Shell {
                                         cx.notify();
                                     }
                                 }))
-                        },
-                    )),
+                        }),
+                    ),
                 )
                 .child(content)
                 .child(row().child(button("Done", true).tab_index(0).on_click(

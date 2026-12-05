@@ -84,6 +84,15 @@ impl Editor {
 
     pub(super) fn activate(&mut self, mut section: Section, select: bool, cx: &mut Context<Self>) {
         let selection = source_selection(&mut section, select);
+        self.activate_at(section, selection, cx);
+    }
+
+    pub(super) fn activate_at(
+        &mut self,
+        section: Section,
+        selection: SelectionRange,
+        cx: &mut Context<Self>,
+    ) {
         self.set_selection(selection.anchor(), selection.head());
         self.active = Some(section);
         self.source_syntax = None;

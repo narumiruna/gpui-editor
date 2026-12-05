@@ -228,15 +228,17 @@ impl<'a> Markdown<'a> {
                     *end = (*end).max(source.end);
                 }
                 if section.preview.as_mut().unwrap().consume(event) {
-                    let (section, body_end) = block_preview.take().unwrap();
-                    let range = &section.source;
-                    if body_end.is_some_and(|end| {
-                        !has_closing_code_fence(&self.source[range.clone()], end - range.start)
-                    }) {
-                        sections.push(Section::new(K::DraftCode, range.clone(), range.clone()));
-                    } else {
-                        sections.push(section);
+                    let (mut section, body_end) = block_preview.take().unwrap();
+                    if let Some(body_end) = body_end {
+                        let range = &section.source;
+                        let text = &self.source[range.clone()];
+                        if has_closing_code_fence(text, body_end - range.start) {
+                            section.content = block_content(range.start, text, body_end);
+                        } else {
+                            section = Section::new(K::DraftCode, range.clone(), range.clone());
+                        }
                     }
+                    sections.push(section);
                 }
                 continue;
             }
@@ -486,10 +488,12 @@ impl<'a> Markdown<'a> {
         let needs_separator = !text.is_empty()
             && range.is_empty()
             && sections.iter().any(|section| {
-                matches!(section.kind, K::FrontMatter | K::Mermaid)
-                    && section.content == range
+                section.content == range
                     && section.source.end > range.start
                     && !self.source[range.start..].starts_with(['\r', '\n'])
+                    && (matches!(section.kind, K::FrontMatter | K::Mermaid)
+                        || (matches!(section.preview, Some(BlockPreview::Code { .. }))
+                            && draft.is_some_and(|draft| draft.source == section.source)))
             });
         let replacement = if needs_separator {
             let ending = if self.source[..range.start].ends_with("\r\n") {
@@ -524,23 +528,24 @@ fn has_closing_code_fence(text: &str, body_end: usize) -> bool {
 }
 
 fn block(kind: SectionKind, source: Range<usize>, text: &str, body_end: usize) -> Section {
+    let content = block_content(source.start, text, body_end);
+    Section::new(kind, source, content)
+}
+
+fn block_content(origin: usize, text: &str, body_end: usize) -> Range<usize> {
     let start = fence_body_start(text);
     // Parser text events cover the body but not a valid closing fence.
     // A fence-like line included in the text stays part of the body.
     let end = text
         .trim_end_matches(['\r', '\n'])
         .rfind('\n')
-        .filter(|&index| source.start + index + 1 >= body_end)
+        .filter(|&index| origin + index + 1 >= body_end)
         .filter(|&index| !text[index + 1..].trim().is_empty())
         .map_or(text.len(), |index| {
             index - usize::from(index > 0 && text.as_bytes()[index - 1] == b'\r')
         })
         .max(start);
-    Section::new(
-        kind,
-        source.clone(),
-        source.start + start..source.start + end,
-    )
+    origin + start..origin + end
 }
 
 // CommonMark's math extension requires matching brace context at both dollar

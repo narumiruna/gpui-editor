@@ -55,6 +55,7 @@ mod one_dark_tests;
 mod placeholder_tests;
 #[cfg(test)]
 mod scroll_past_end_tests;
+mod scrollbar;
 mod source_brackets;
 pub mod source_collab;
 mod source_completion;
@@ -203,6 +204,8 @@ pub struct Editor {
     highlighting: highlight::Highlighting,
     input_enabled: bool,
     scroll: ScrollHandle,
+    show_scrollbar: bool,
+    scrollbar_grab: Option<Pixels>,
     end_scroll_padding: EndScrollPadding,
     reveal_caret: bool,
     reveal_source: Option<SourceReveal>,
@@ -298,6 +301,7 @@ impl Editor {
         .detach();
         cx.observe_window_activation(window, |editor, window, cx| {
             if !window.is_window_active() {
+                editor.scrollbar_grab = None;
                 let lint_gutter = editor.standalone_lint_hover.clear();
                 let dismissed = editor.dismiss_keyboard_diagnostic_hover() || lint_gutter;
                 #[cfg(target_os = "macos")]
@@ -350,6 +354,8 @@ impl Editor {
             highlighting: highlight::Highlighting::default(),
             input_enabled: true,
             scroll: ScrollHandle::new(),
+            show_scrollbar: true,
+            scrollbar_grab: None,
             end_scroll_padding: EndScrollPadding::default(),
             reveal_caret: false,
             reveal_source: None,
@@ -408,6 +414,14 @@ impl Editor {
     #[cfg(test)]
     pub(crate) fn vertical_scroll_offset(&self) -> Pixels {
         self.scroll.offset().y
+    }
+
+    pub(crate) fn set_scrollbar_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
+        if visible != self.show_scrollbar {
+            self.show_scrollbar = visible;
+            self.scrollbar_grab = None;
+            cx.notify();
+        }
     }
 
     pub(crate) fn headings(&self) -> Vec<Heading> {
@@ -843,7 +857,12 @@ impl Editor {
             })
             .cloned();
         if let Some(section) = &mut active {
-            section.content.end = section.content.end - range.len() + text.len();
+            let content_len = if section.kind == SectionKind::DraftCode {
+                inserted.len()
+            } else {
+                text.len()
+            };
+            section.content.end = section.content.end - range.len() + content_len;
             section.source.end = section.source.end - range.len() + inserted.len();
             if section.kind == SectionKind::DraftCode && section.source.is_empty() {
                 active = None;
@@ -1173,9 +1192,16 @@ impl Editor {
         let item = layout.item_at(event.position);
         let in_frame = layout.source_frame_contains(event.position);
         let hit = item.and_then(|item| item.target.clone());
-        let block = item
-            .filter(|item| matches!(item.paint, ItemPaint::Block(_)))
-            .map(|item| item.source.clone());
+        let block = item.and_then(|item| {
+            let ItemPaint::Block(block) = &item.paint else {
+                return None;
+            };
+            let origin = layout.origin + point(item.left, layout.row_at(event.position).y);
+            Some((
+                item.source.clone(),
+                block.code_hit(self.source(), event.position - origin),
+            ))
+        });
         if let Some(range) = item
             .filter(|item| matches!(item.paint, ItemPaint::Fold(_)))
             .map(|item| item.source.clone())
@@ -1213,10 +1239,19 @@ impl Editor {
         }
         self.selecting = true;
         window.focus(&self.focus);
-        if let Some(block) = block.filter(|_| !event.modifiers.shift) {
-            self.set_user_selection(block.start, block.end, "select.pointer", cx);
-            self.preferred_x = None;
-            self.upstream = false;
+        if let Some((block, caret)) = block.filter(|_| !event.modifiers.shift) {
+            if let Some(caret) = caret.filter(|_| !self.view.state().read_only()) {
+                self.selecting = false;
+                self.activate_at(
+                    Section::new(SectionKind::DraftCode, block.clone(), block),
+                    SelectionRange::new(caret, caret),
+                    cx,
+                );
+            } else {
+                self.set_user_selection(block.start, block.end, "select.pointer", cx);
+                self.preferred_x = None;
+                self.upstream = false;
+            }
         } else if let Some(section) = hit.filter(|_| !event.modifiers.shift) {
             self.selecting = false;
             if section.kind == SectionKind::Link {
@@ -1652,17 +1687,24 @@ impl Render for Editor {
             element.children(panels.into_iter().flatten())
         };
         let editor = cx.entity();
+        let paint_editor = editor.clone();
         // The Shell can change the body width without resizing the window. Use
         // the space GPUI assigned us before laying out the scrollable document.
         let element = element.child(
             canvas(
                 move |bounds, window, cx| {
-                    let mut body =
+                    let (mut body, theme) =
                         editor.update(cx, |editor, cx| editor.body(bounds.size, window, cx));
                     body.prepaint_as_root(bounds.origin, bounds.size.into(), window, cx);
-                    body
+                    let scrollbar = scrollbar::Scrollbar::prepaint(&editor, theme, window, cx);
+                    (body, scrollbar)
                 },
-                |_, mut body, window, cx| body.paint(window, cx),
+                move |_, (mut body, scrollbar), window, cx| {
+                    body.paint(window, cx);
+                    if let Some(scrollbar) = scrollbar {
+                        scrollbar.paint(paint_editor, window, cx);
+                    }
+                },
             )
             .flex_1()
             .min_h_0()
@@ -1680,7 +1722,7 @@ impl Editor {
         viewport: Size<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> (AnyElement, Theme) {
         let tooltip = view_style(self.view.state()).map(|style| style.tooltip);
         self.expire_message(cx);
         let previous = self.scroll.bounds();
@@ -1851,7 +1893,7 @@ impl Editor {
                     }
                 }),
             );
-        element
+        let element = element
             .on_action(cx.listener(|editor, _: &CloseCompletion, _, cx| {
                 let lint_gutter = editor.standalone_lint_hover.clear();
                 let dismissed = if editor.is_composing() {
@@ -2450,7 +2492,8 @@ impl Editor {
                     None => content.into_any_element(),
                 }),
             )
-            .into_any_element()
+            .into_any_element();
+        (element, theme)
     }
 
     fn overlay(
@@ -3691,8 +3734,8 @@ mod tests {
     }
 
     #[gpui::test]
-    fn code_and_tables_render_as_read_only_selection_units(cx: &mut TestAppContext) {
-        let source = "Before\n\n| Name | Value |\n| --- | ---: |\n| First | 1 |\n\n```rust\nfn main() {}\n```\n\nAfter";
+    fn indented_code_and_tables_stay_read_only_selection_units(cx: &mut TestAppContext) {
+        let source = "Before\n\n| Name | Value |\n| --- | ---: |\n| First | 1 |\n\n    fn main() {}\n\nAfter";
         let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(source.into(), window, cx));
         cx.update(|_, cx| bind_keys(cx));
         let blocks = cx.update(|_, cx| {
@@ -3715,7 +3758,11 @@ mod tests {
         });
         assert_eq!(blocks.len(), 2);
         assert!(source[blocks[0].1.clone()].starts_with("| Name"));
-        assert!(source[blocks[1].1.clone()].starts_with("```rust"));
+        assert!(
+            source[blocks[1].1.clone()]
+                .trim_start()
+                .starts_with("fn main")
+        );
         for (position, range) in blocks {
             cx.simulate_click(position, Modifiers::none());
             cx.update(|_, cx| {
@@ -3740,6 +3787,87 @@ mod tests {
         cx.simulate_click(after, Modifiers::none());
         cx.simulate_input("!");
         cx.update(|_, cx| assert_eq!(editor.read(cx).source(), format!("{source}!")));
+    }
+
+    fn first_code_preview_origin(editor: &Editor) -> Point<Pixels> {
+        let layout = editor.layout.as_ref().unwrap();
+        layout
+            .rows
+            .iter()
+            .find_map(|row| {
+                let item = row
+                    .items
+                    .iter()
+                    .find(|item| matches!(item.paint, ItemPaint::Block(_)))?;
+                Some(layout.origin + point(item.left, row.y))
+            })
+            .unwrap()
+    }
+
+    #[gpui::test]
+    fn clicking_a_closed_code_fence_edits_the_clicked_line_and_restores_the_preview(
+        cx: &mut TestAppContext,
+    ) {
+        let source = "Before\r\n\r\n  ~~~text\r\n  first\r\n    第二行\r\n  ~~~~\r\n\r\nAfter";
+        let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(source.into(), window, cx));
+        cx.update(|_, cx| bind_keys(cx));
+        let hit =
+            cx.update(|_, cx| first_code_preview_origin(editor.read(cx)) + point(px(1.), px(35.)));
+        let caret = source.find("  第二行").unwrap();
+        cx.simulate_click(hit, Modifiers::none());
+        cx.update(|_, cx| {
+            let editor = editor.read(cx);
+            assert_eq!(editor.source(), source);
+            assert_eq!(editor.selection(), caret..caret);
+            assert!(editor.test_source_frame_is_visible());
+            assert!(!editor.view.can_undo());
+        });
+        cx.simulate_input("new ");
+        let expected = source.replace("  第二行", "new   第二行");
+        let after = cx.update(|_, cx| {
+            let editor = editor.read(cx);
+            assert_eq!(editor.source(), expected);
+            editor
+                .layout
+                .as_ref()
+                .unwrap()
+                .bounds_at(expected.len(), false)
+                .unwrap()
+                .center()
+        });
+        cx.simulate_click(after, Modifiers::none());
+        cx.update(|_, cx| {
+            let editor = editor.read(cx);
+            assert!(!editor.test_source_frame_is_visible());
+            assert!(matches!(
+                editor.test_painted_item(source.find("~~~").unwrap()).1,
+                TestPaint::Block
+            ));
+        });
+        cx.simulate_keystrokes("secondary-z");
+        cx.update(|_, cx| assert_eq!(editor.read(cx).source(), source));
+    }
+
+    #[gpui::test]
+    fn clicking_and_typing_in_an_empty_code_fence_keeps_the_closing_fence(cx: &mut TestAppContext) {
+        let source = "```rust\r\n```";
+        let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(source.into(), window, cx));
+        let hit =
+            cx.update(|_, cx| first_code_preview_origin(editor.read(cx)) + point(px(5.), px(12.)));
+        cx.simulate_click(hit, Modifiers::none());
+        cx.update(|_, cx| {
+            let editor = editor.read(cx);
+            assert_eq!(editor.source(), source);
+            assert_eq!(editor.cursor(), "```rust\r\n".len());
+            assert!(editor.test_source_frame_is_visible());
+        });
+        cx.simulate_input("let");
+        cx.simulate_input(" x = 1;");
+        cx.update(|_, cx| {
+            let editor = editor.read(cx);
+            assert_eq!(editor.source(), "```rust\r\nlet x = 1;\r\n```");
+            assert!(editor.test_source_frame_is_visible());
+        });
     }
 
     #[gpui::test]

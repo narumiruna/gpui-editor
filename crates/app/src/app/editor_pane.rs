@@ -178,17 +178,22 @@ impl Shell {
             .min_h_0()
             .child(self.tab_strip(native_controls, theme, picker, cx))
             .child(toolbar)
-            .when_some(self.error.clone(), |pane, error| {
-                pane.child(
-                    div()
-                        .flex_none()
-                        .px_3()
-                        .py_2()
-                        .bg(theme.error_bg)
-                        .text_color(theme.error)
-                        .child(error),
-                )
-            })
+            .when_some(
+                self.error
+                    .clone()
+                    .or_else(|| self.appearance.notice.map(str::to_owned)),
+                |pane, error| {
+                    pane.child(
+                        div()
+                            .flex_none()
+                            .px_3()
+                            .py_2()
+                            .bg(theme.error_bg)
+                            .text_color(theme.error)
+                            .child(error),
+                    )
+                },
+            )
             .when_some(self.developer_status(), |pane, text| {
                 pane.child(
                     div()

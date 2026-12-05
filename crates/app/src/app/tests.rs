@@ -775,7 +775,9 @@ fn marked_text_updates_form_one_undo_step_per_commit(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn saving_and_reopening_preserves_crlf_rich_and_read_only_blocks(cx: &mut TestAppContext) {
+fn saving_and_reopening_preserves_crlf_and_reopens_fenced_code_for_editing(
+    cx: &mut TestAppContext,
+) {
     const ORIGINAL: &str =
         "---\r\ntitle: Draft\r\n---\r\n\r\n原稿\r\n\r\n```rust\r\nlet n = 1;\r\n```";
     const EXPECTED: &str =
@@ -830,9 +832,9 @@ fn saving_and_reopening_preserves_crlf_rich_and_read_only_blocks(cx: &mut TestAp
     let code_start = EXPECTED[..EXPECTED.find("```rust").unwrap()]
         .encode_utf16()
         .count();
-    let code_range = code_start..EXPECTED.encode_utf16().count();
+    let body = code_start + "```rust\r\n".len();
     click_preview(cx, &editor, code_start);
-    assert_eq!(selection(cx, &editor), code_range);
+    assert_eq!(selection(cx, &editor), body..body);
     cx.simulate_keystrokes("secondary-z secondary-a");
     cx.update(|_, cx| assert_eq!(editor.read(cx).source(), ORIGINAL.replace("原稿", "中文")));
     assert_eq!(selection(cx, &editor), 5..17);
@@ -858,8 +860,15 @@ fn saving_and_reopening_preserves_crlf_rich_and_read_only_blocks(cx: &mut TestAp
     cx.simulate_keystrokes("secondary-a");
     assert_eq!(selection(cx, &reopened), 5..14);
     click_preview(cx, &reopened, code_start);
-    assert_eq!(selection(cx, &reopened), code_range);
-    cx.simulate_keystrokes("x backspace");
+    assert_eq!(selection(cx, &reopened), body..body);
+    cx.simulate_input("x");
+    cx.update(|_, cx| {
+        assert_eq!(
+            reopened.read(cx).source(),
+            EXPECTED.replace("let n", "xlet n")
+        )
+    });
+    cx.simulate_keystrokes("backspace");
     cx.update(|_, cx| {
         let current = shell.read(cx).current().unwrap();
         assert_eq!(current.editor.read(cx).source(), EXPECTED);
@@ -1104,6 +1113,65 @@ fn command_palette_uses_arrow_keys_and_restores_previous_editor_focus(cx: &mut T
         let editor = &shell.current().unwrap().editor;
         assert!(editor.focus_handle(cx).is_focused(window));
         assert_eq!(editor.read(cx).source(), "Draft text");
+    });
+}
+
+#[gpui::test]
+fn scrollbar_setting_persists_and_palette_updates_existing_and_new_tabs(app: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let path = fixture.session_path.with_file_name("appearance.json");
+    let source = "Paragraph\n\n".repeat(40);
+    let first = fixture.document("one.md", &source);
+    let second = fixture.document("two.md", &source);
+    let (shell, cx) = app.add_window_view(|window, cx| {
+        let mut shell = Shell::new(window, cx);
+        shell.appearance = Appearance::load(Some(path.clone()));
+        shell
+    });
+    cx.simulate_resize(size(px(800.), px(420.)));
+    cx.update(|_, cx| shell.read(cx).hotkeys.bindings.clone().bind(cx));
+    fixture.open(cx, &shell);
+    start(cx, &shell, Intent::Open(first));
+    let editor = cx.update(|_, cx| shell.read(cx).current().unwrap().editor.clone());
+    let track = cx.debug_bounds("document-scrollbar").unwrap();
+    cx.simulate_event(ScrollWheelEvent {
+        position: track.center(),
+        delta: ScrollDelta::Pixels(point(px(0.), px(-100.))),
+        modifiers: Modifiers::none(),
+        touch_phase: TouchPhase::Moved,
+    });
+    let offset = cx.update(|_, cx| editor.read(cx).vertical_scroll_offset());
+    assert!(offset < px(0.));
+
+    cx.simulate_keystrokes("secondary-,");
+    click_tool(cx, "Appearance");
+    click_tool(cx, "Show scrollbar: On");
+    assert!(cx.debug_bounds("Show scrollbar: Off").is_some());
+    click_tool(cx, "Done");
+    assert!(!Appearance::load(Some(path.clone())).show_scrollbar);
+    cx.update(|window, cx| {
+        assert!(!editor.read(cx).test_scrollbar_is_visible());
+        assert_eq!(editor.read(cx).vertical_scroll_offset(), offset);
+        assert_eq!(editor.read(cx).source(), source);
+        assert!(editor.focus_handle(cx).is_focused(window));
+    });
+
+    start(cx, &shell, Intent::Open(second));
+    let second_editor = cx.update(|_, cx| shell.read(cx).current().unwrap().editor.clone());
+    cx.update(|_, cx| assert!(!second_editor.read(cx).test_scrollbar_is_visible()));
+    cx.simulate_keystrokes("secondary-p");
+    cx.simulate_input("toggle scrollbar");
+    assert!(cx.debug_bounds("palette-toggle-scrollbar").is_some());
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    cx.update(|_, cx| assert!(second_editor.read(cx).test_scrollbar_is_visible()));
+    assert!(Appearance::load(Some(path)).show_scrollbar);
+
+    cx.simulate_keystrokes("ctrl-shift-tab");
+    cx.update(|_, cx| {
+        assert_eq!(shell.read(cx).current().unwrap().editor, editor);
+        assert!(editor.read(cx).test_scrollbar_is_visible());
+        assert_eq!(editor.read(cx).vertical_scroll_offset(), offset);
     });
 }
 
