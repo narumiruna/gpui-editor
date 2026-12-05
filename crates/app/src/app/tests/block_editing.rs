@@ -69,6 +69,95 @@ fn reopen(cx: &mut VisualTestContext, shell: &Entity<Shell>, expected: &str) -> 
 }
 
 #[gpui::test]
+fn refreshing_code_completion_closes_on_escape_blur_tab_switch_or_composition(
+    app: &mut TestAppContext,
+) {
+    use std::time::Duration;
+
+    for dismissal in ["escape", "blur", "tab", "ime"] {
+        let fixture = Fixture::new();
+        let note = fixture.document("note.md", "");
+        let other = fixture.document("other.md", "Other tab.");
+        let (shell, cx) = open_fixture(app, &fixture);
+        start(cx, &shell, Intent::Open(other));
+        click_tool(cx, "workspace-file-0");
+        let editor = current(cx, &shell);
+        let clock = cx.update(|window, cx| {
+            window.activate_window();
+            cx.background_executor().clone()
+        });
+        cx.simulate_input("```");
+        cx.simulate_keystrokes("left");
+        cx.simulate_input("html");
+        cx.simulate_keystrokes("right");
+        cx.simulate_input("<in");
+        cx.simulate_keystrokes("ctrl-space");
+        clock.advance_clock(Duration::from_millis(100));
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert_eq!(
+                editor.read(cx).test_source_completion_disabled(),
+                Some(false)
+            )
+        });
+        cx.simulate_input("p");
+        cx.update(|_, cx| {
+            assert_eq!(
+                editor.read(cx).test_source_completion_disabled(),
+                Some(true)
+            )
+        });
+
+        let typed = "```html\n<inp\n```";
+        match dismissal {
+            "escape" => cx.simulate_keystrokes("escape"),
+            "blur" => cx.update(|window, _| window.blur()),
+            "tab" => {
+                cx.simulate_keystrokes("ctrl-tab");
+                assert_ne!(current(cx, &shell), editor);
+            }
+            "ime" => cx.update(|window, cx| {
+                editor.update(cx, |editor, cx| {
+                    editor.replace_and_mark_text_in_range(None, "中", None, window, cx);
+                    assert!(editor.is_composing());
+                });
+            }),
+            _ => unreachable!(),
+        }
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert_eq!(
+                editor.read(cx).test_source_completion_disabled(),
+                None,
+                "{dismissal}"
+            )
+        });
+        clock.advance_clock(Duration::from_millis(150));
+        if dismissal == "tab" {
+            cx.simulate_keystrokes("ctrl-shift-tab");
+            assert_eq!(current(cx, &shell), editor);
+        } else if dismissal == "blur" {
+            cx.update(|window, cx| editor.focus_handle(cx).focus(window));
+        }
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert_eq!(
+                editor.read(cx).test_source_completion_disabled(),
+                None,
+                "{dismissal}"
+            )
+        });
+        let expected = if dismissal == "ime" {
+            "```html\n<inp中\n```"
+        } else {
+            typed
+        };
+        cx.update(|_, cx| assert_eq!(editor.read(cx).source(), expected));
+        assert!(fs::read(note).unwrap().is_empty());
+    }
+}
+
+#[gpui::test]
 fn block_editing_control_paragraph_accepts_continuous_input(app: &mut TestAppContext) {
     for size in SIZES {
         let fixture = Fixture::new();
