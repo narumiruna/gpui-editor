@@ -136,11 +136,12 @@ impl Editor {
         let transaction = Transaction::new(changes.clone())
             .with_user_event("rename")
             .isolate_history(HistoryIsolation::Full);
+        let source_len = self.source().len();
         let applied = self.view.update_checked(
             transaction,
             self.active.clone(),
             |accepted| {
-                if accepted.changes() != &changes
+                if !crate::editor::same_edit(&changes, accepted.changes(), source_len)?
                     || accepted.selection().is_some()
                     || !accepted.effects().is_empty()
                     || accepted.scroll_into_view()

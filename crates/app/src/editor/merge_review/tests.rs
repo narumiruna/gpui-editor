@@ -272,10 +272,8 @@ fn review_shapes_pinned_markdown_styles_in_both_columns_without_moving_rows(
     const STRIKE: &[HighlightRule<'_>] = &[HighlightRule::new(
         &[HighlightSelector::new("strong")],
         HighlightProperties {
-            foreground: None,
-            bold: false,
-            italic: false,
             text_decoration: Some(TextDecoration::LineThrough),
+            ..HighlightProperties::EMPTY
         },
     )];
     let strike = highlight_layer(HighlightLayer::Active(HighlightStyle::define(STRIKE)));
@@ -387,6 +385,7 @@ fn review_uses_reconfigured_fence_parsers_and_native_scope_without_styling_prefi
             bold: true,
             italic: true,
             text_decoration: Some(TextDecoration::Underline),
+            ..HighlightProperties::EMPTY
         },
     )];
     let layers = highlight_layer(HighlightLayer::Active(
@@ -515,12 +514,7 @@ fn review_refreshes_deferred_fence_paint_without_replacing_rows(cx: &mut TestApp
     const ACCENT: u32 = 0xff2266;
     const RULES: &[HighlightRule<'_>] = &[HighlightRule::new(
         &[HighlightSelector::new("string")],
-        HighlightProperties {
-            foreground: Some(Color::from_rgba32((ACCENT << 8) | 0xff)),
-            bold: false,
-            italic: false,
-            text_decoration: None,
-        },
+        HighlightProperties::color(Color::from_rgba32((ACCENT << 8) | 0xff)),
     )];
     let load = Arc::new(MarkdownCodeLoad::new(&DESCRIPTION, |_| async {
         Ok(NativeLanguage::Json.support())
@@ -668,6 +662,7 @@ fn review_uses_configured_wast_without_recovering_an_invalid_saved_fence(cx: &mu
             bold: true,
             italic: true,
             text_decoration: Some(TextDecoration::Underline),
+            ..HighlightProperties::EMPTY
         },
     )];
     let prop = NodeProp::new();
@@ -758,12 +753,7 @@ fn review_keeps_invalid_saved_lr_fences_plain(cx: &mut TestAppContext) {
     const ACCENT: u32 = 0xff2266;
     const RULES: &[HighlightRule<'static>] = &[HighlightRule::new(
         &[HighlightSelector::new("configured-review-token")],
-        HighlightProperties {
-            foreground: Some(Color::from_rgba32((ACCENT << 8) | 0xff)),
-            bold: false,
-            italic: false,
-            text_decoration: None,
-        },
+        HighlightProperties::color(Color::from_rgba32((ACCENT << 8) | 0xff)),
     )];
     let style = [style_tags([(
         "Number @top",

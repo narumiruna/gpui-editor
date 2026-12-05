@@ -139,9 +139,15 @@ fn typed_qualified_sql_maps_the_quoted_range_and_undo_preserves_markdown(cx: &mu
             assert_eq!(option.range, quoted..head + 2); // Replacement includes the existing quote.
             option.id
         });
-        // Type while the list is open. CodeMirror's valid span keeps the same option.
+        // The schema option stays valid while the idle keyword source refreshes.
         cx.simulate_input("g");
         executor.advance_clock(Duration::from_millis(75));
+        cx.update(|_, cx| {
+            let current = editor.read(cx).current_source_completion().unwrap();
+            assert!(current.session.selected_completion().unwrap().is_none());
+        });
+        executor.advance_clock(Duration::from_millis(25));
+        cx.run_until_parked();
         let typed = draft.replace(&format!("{quote}o{quote}"), &format!("{quote}org{quote}"));
         cx.update(|_, cx| {
             let editor = editor.read(cx);

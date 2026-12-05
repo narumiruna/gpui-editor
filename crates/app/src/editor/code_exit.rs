@@ -111,7 +111,7 @@ impl Editor {
             .with_selection(EditorSelection::single(caret, caret))
             .with_scroll_into_view();
         self.finish_typing();
-        let check = preserve_markdown_edit(&transaction, None);
+        let check = preserve_markdown_edit(&transaction, self.source().len(), None);
         match self
             .view
             .update_checked(transaction, self.active.clone(), check, |_| (None, None))

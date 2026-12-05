@@ -418,37 +418,31 @@ fn scoped_all_covers_json_gaps_in_draft_and_preview(cx: &mut TestAppContext) {
     const LIGHT: u32 = 0x172336;
     const IVORY: u32 = 0xabb2bf;
     const RED: u32 = 0xff0000;
-    const AUX: HighlightStyle<'static> = HighlightStyle::define(&[HighlightRule::new(
-        &[HighlightSelector::new("punctuation")],
-        HighlightProperties {
-            foreground: Some(Color::from_rgba32(RED << 8 | 0xff)),
-            bold: false,
-            italic: true,
-            text_decoration: None,
-        },
-    )])
-    .with_all(HighlightProperties {
-        foreground: None,
-        bold: false,
-        italic: false,
-        text_decoration: Some(TextDecoration::Underline),
-    })
-    .with_language_scope(NativeLanguage::Json.highlight_id())
-    .with_theme(HighlightTheme::Dark);
-    const SEPARATOR_RESET: HighlightStyle<'static> = HighlightStyle::define(&[HighlightRule::new(
-        &[HighlightSelector::new("separator")],
-        HighlightProperties {
-            foreground: None,
-            bold: false,
-            italic: false,
-            text_decoration: None,
-        },
-    )
-    .with_resets(HighlightResets {
-        no_decoration: true,
-        ..HighlightResets::NONE
-    })])
-    .with_language_scope(NativeLanguage::Json.highlight_id());
+    const AUX: HighlightStyle<'static> =
+        gpui_editor_codemirror::static_highlight_style!(&[HighlightRule::new(
+            &[HighlightSelector::new("punctuation")],
+            HighlightProperties {
+                foreground: Some(Color::from_rgba32(RED << 8 | 0xff)),
+                italic: true,
+                ..HighlightProperties::EMPTY
+            },
+        )])
+        .with_all(HighlightProperties {
+            text_decoration: Some(TextDecoration::Underline),
+            ..HighlightProperties::EMPTY
+        })
+        .with_language_scope(NativeLanguage::Json.highlight_id())
+        .with_theme(HighlightTheme::Dark);
+    const SEPARATOR_RESET: HighlightStyle<'static> =
+        gpui_editor_codemirror::static_highlight_style!(&[HighlightRule::new(
+            &[HighlightSelector::new("separator")],
+            HighlightProperties::EMPTY,
+        )
+        .with_resets(HighlightResets {
+            no_decoration: true,
+            ..HighlightResets::NONE
+        })])
+        .with_language_scope(NativeLanguage::Json.highlight_id());
 
     let source = format!("```json\r\n{BODY}\r\n```\r\n\r\n```json\r\n{BODY}\r\n```\r\n");
     let config = Compartment::new();
@@ -708,12 +702,7 @@ fn wast_root_scopes_style_stock_draft_and_preview(cx: &mut TestAppContext) {
     const WRONG: u32 = 0x1068a4;
     const RULES: &[HighlightRule<'_>] = &[HighlightRule::new(
         &[HighlightSelector::new("keyword")],
-        HighlightProperties {
-            foreground: Some(Color::from_rgba32(KEYWORD << 8 | 0xff)),
-            bold: false,
-            italic: false,
-            text_decoration: None,
-        },
+        HighlightProperties::color(Color::from_rgba32(KEYWORD << 8 | 0xff)),
     )];
     let stock = wast_language();
     let root = stock.node_types().find(|row| row.is_top()).unwrap();
@@ -835,12 +824,7 @@ fn native_scopes_color_html_and_mounted_css_in_drafts_and_previews(cx: &mut Test
         const SELECTORS: &[HighlightSelector<'_>] = &[HighlightSelector::new("string")];
         HighlightRule::new(
             SELECTORS,
-            HighlightProperties {
-                foreground: Some(Color::from_rgba32(color << 8 | 0xff)),
-                bold: false,
-                italic: false,
-                text_decoration: None,
-            },
+            HighlightProperties::color(Color::from_rgba32(color << 8 | 0xff)),
         )
     }
     const CSS_RULE: &[HighlightRule<'_>] = &[rule(CSS_COLOR)];

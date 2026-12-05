@@ -488,12 +488,7 @@ fn configured_lr_root_scopes_repaint_drafts_and_previews(cx: &mut TestAppContext
         const TAGS: &[HighlightSelector<'_>] = &[HighlightSelector::new("string")];
         HighlightRule::new(
             TAGS,
-            HighlightProperties {
-                foreground: Some(Color::from_rgba32((color << 8) | 0xff)),
-                bold: false,
-                italic: false,
-                text_decoration: None,
-            },
+            HighlightProperties::color(Color::from_rgba32((color << 8) | 0xff)),
         )
     }
     const STOCK_RULE: &[HighlightRule<'static>] = &[rule(BEFORE)];
@@ -639,20 +634,13 @@ fn configured_lr_style_tags_repaint_drafts_and_previews(cx: &mut TestAppContext)
         HighlightRule::new(
             &[HighlightSelector::new("parent-decoration")],
             HighlightProperties {
-                foreground: None,
-                bold: false,
-                italic: false,
                 text_decoration: Some(TextDecoration::Underline),
+                ..HighlightProperties::EMPTY
             },
         ),
         HighlightRule::new(
             &[HighlightSelector::new("literal-color")],
-            HighlightProperties {
-                foreground: Some(Color::from_rgba32((COLOR << 8) | 0xff)),
-                bold: false,
-                italic: false,
-                text_decoration: None,
-            },
+            HighlightProperties::color(Color::from_rgba32((COLOR << 8) | 0xff)),
         ),
     ];
     let paths = style_tags([

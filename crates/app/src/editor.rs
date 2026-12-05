@@ -22,8 +22,9 @@ use gpui::{
 };
 
 use gpui_editor_codemirror::{
-    Change, ChangeDesc, ChangeSet, ConfigurationError, EditError, EditorSelection, EditorState,
-    Extension, SelectionRange, StateEffect, Transaction, TransactionCoordinates,
+    ALLOW_MULTIPLE_SELECTIONS, Change, ChangeDesc, ChangeSet, ConfigurationError, EditError,
+    EditorSelection, EditorState, Extension, SelectionRange, StateEffect, Transaction,
+    TransactionCoordinates,
     autocomplete::snippet_state_extension,
     commands::bindings::TabFocusMode,
     language::{brackets::bracket_matching, fold::code_folding},
@@ -264,6 +265,7 @@ impl Editor {
         let state = EditorState::with_extensions(
             source,
             Extension::group([
+                ALLOW_MULTIPLE_SELECTIONS.of(true),
                 lint::extension(),
                 bracket_matching(Default::default()),
                 code_folding(),
@@ -852,7 +854,7 @@ impl Editor {
         let transaction = decorate(
             Transaction::new(changes).with_selection(EditorSelection::single(caret, caret)),
         );
-        let check = preserve_markdown_edit(&transaction, None);
+        let check = preserve_markdown_edit(&transaction, self.source().len(), None);
         let applied = self
             .view
             .update_checked(transaction, self.active.clone(), check, |state| {
@@ -938,7 +940,7 @@ impl Editor {
             transaction = corrected;
         }
         self.finish_typing();
-        let check = preserve_markdown_edit(&transaction, receipt);
+        let check = preserve_markdown_edit(&transaction, self.source().len(), receipt);
         let Ok(active) = self
             .view
             .update_checked(transaction, self.active.clone(), check, |_| {
@@ -1334,15 +1336,22 @@ struct EditReceipt {
     resolved: Transaction,
 }
 
+fn same_edit(before: &ChangeSet, after: &ChangeSet, source_len: usize) -> Result<bool, EditError> {
+    // Collaboration can bind an unscoped edit to the starting document before validation.
+    Ok(before == after
+        || before.clone().into_scoped(source_len)?.0 == after.clone().into_scoped(source_len)?.0)
+}
+
 fn preserve_markdown_edit<'a>(
     transaction: &Transaction,
+    source_len: usize,
     receipt: Option<&'a mut Option<EditReceipt>>,
 ) -> impl FnOnce(&Transaction) -> Result<(), EditError> + use<'a> {
     let changes = transaction.changes().clone();
     let selection = transaction.selection().cloned();
     let proposed = receipt.as_ref().map(|_| transaction.clone());
     move |resolved| {
-        if &changes != resolved.changes() {
+        if !same_edit(&changes, resolved.changes(), source_len)? {
             return Err(EditError::InvalidRange);
         }
         if selection.as_ref() != resolved.selection() {
@@ -2644,6 +2653,20 @@ mod tests {
     use gpui_editor_codemirror::autocomplete::brackets::close_brackets_enabled;
 
     use super::*;
+
+    #[test]
+    fn edit_comparison_accepts_scope_binding_but_rejects_rewrites() {
+        let proposed = ChangeSet::single(Change::new(1..3, "新")).unwrap();
+        let scoped = proposed.clone().into_scoped(4).unwrap().0;
+        assert!(same_edit(&proposed, &scoped, 4).unwrap());
+
+        let rewritten = ChangeSet::single(Change::new(1..3, "舊")).unwrap();
+        assert!(!same_edit(&proposed, &rewritten, 4).unwrap());
+        assert_eq!(
+            same_edit(&proposed, &scoped, 5),
+            Err(EditError::MismatchedLength)
+        );
+    }
 
     #[gpui::test]
     fn host_focus_delivers_effects_outside_layout_and_rejects_document_edits(
