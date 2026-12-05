@@ -1,6 +1,6 @@
 [package]
 name = "gpui-editor"
-version = "0.4.1"
+version = "0.4.2"
 edition.workspace = true
 description = "A local Markdown editor for macOS and Windows"
 readme = "../../README.md"
