@@ -1,3 +1,11 @@
+## 0.4.2
+
+### Patch Changes
+
+- Navigate the document Outline with the keyboard and reveal a heading without changing the caret or draft.
+
+- Update the CodeMirror editor core to codemirror-rs 0.3.0.
+
 ## 0.4.1
 
 ### Patch Changes
