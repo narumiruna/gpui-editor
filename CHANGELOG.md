@@ -1,3 +1,9 @@
+## 0.4.3
+
+### Patch Changes
+
+- Keep code completion suggestions visible but disabled while their sources refresh.
+
 ## 0.4.2
 
 ### Patch Changes
