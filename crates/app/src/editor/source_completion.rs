@@ -427,6 +427,11 @@ impl Editor {
         .then_some(current)
     }
 
+    #[cfg(test)]
+    pub(crate) fn test_source_completion_disabled(&self) -> Option<bool> {
+        Some(self.current_source_completion()?.session.popup()?.disabled)
+    }
+
     pub(super) fn close_source_completion(&mut self, cx: &mut Context<Self>) -> bool {
         if self.completion.take().is_some() {
             cx.notify();
@@ -475,6 +480,19 @@ impl Editor {
         )
     }
 
+    fn accept_rendered_source_completion(
+        &mut self,
+        option: CompletionOptionId,
+        popup_id: &Rc<()>,
+        revision: u64,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        // A row can still receive a click before the next frame is painted.
+        self.completion.as_ref().is_some_and(|current| {
+            current.revision == revision && Rc::ptr_eq(popup_id, &current.popup_id)
+        }) && self.accept_source_completion(Some(option), cx)
+    }
+
     pub(super) fn commit_source_completion(
         &mut self,
         event: &KeyDownEvent,
@@ -499,7 +517,12 @@ impl Editor {
             return false;
         };
         let option = match pick {
-            CompletionPick::Pointer(option) => Some(option),
+            // CodeMirror also accepts eligible retained rows; this UI disables all picks.
+            CompletionPick::Pointer(option) => current
+                .session
+                .popup()
+                .filter(|popup| !popup.disabled)
+                .map(|_| option),
             _ => current.session.selected(),
         };
         let Some(option) = option else {
@@ -649,16 +672,16 @@ impl Editor {
         {
             return None;
         }
-        let options = current.session.options().ok()?;
-        if options.is_empty() {
+        let popup = current.session.popup()?;
+        if popup.rows.is_empty() {
             return None;
         }
-        let selected = current.session.selected();
-        let selected_index =
-            selected.and_then(|id| options.iter().position(|option| option.id == id));
+        let disabled = popup.disabled;
+        let selected_index = popup.rows.iter().position(|row| row.selected);
         let first = selected_index.map_or(0, |index| (index + 1).saturating_sub(MAX_VISIBLE));
         let info = selected_index
-            .and_then(|index| options[index].item.info.as_deref())
+            .filter(|_| !disabled)
+            .and_then(|index| popup.rows[index].item.info.as_deref())
             .filter(|text| valid_completion_info(text));
         let selected_bounds = info.map(|_| Rc::new(Cell::new(None)));
         let theme = Theme::for_editor(window, self.view.state());
@@ -680,6 +703,7 @@ impl Editor {
                 .border
                 .map(|stroke| (px(f32::from(stroke.width_px)), rgba(stroke.color.rgba32())))
         });
+        let rows = popup.rows.iter().skip(first).take(MAX_VISIBLE);
         let popup = div()
             .w(viewport.size.width.min(px(260.)))
             .max_h(viewport.size.height)
@@ -690,10 +714,12 @@ impl Editor {
                 popup.border(width).border_color(color)
             })
             .text_sm()
-            .text_color(foreground)
+            .text_color(gpui::Hsla::from(foreground).opacity(if disabled { 0.7 } else { 1. }))
             .bg(surface)
-            .children(options.iter().skip(first).take(MAX_VISIBLE).map(|option| {
+            .children(rows.map(|option| {
                 let id = option.id;
+                let selected = option.selected && !disabled;
+                let revision = current.revision;
                 let popup_id = current.popup_id.clone();
                 let label = option
                     .item
@@ -704,14 +730,10 @@ impl Editor {
                     .debug_selector(|| format!("source-completion: {label}"))
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(move |editor, _, _, cx| {
-                            // A row can still receive a click before the new list is painted.
-                            if editor
-                                .completion
-                                .as_ref()
-                                .is_some_and(|current| Rc::ptr_eq(&popup_id, &current.popup_id))
-                            {
-                                editor.accept_source_completion(Some(id), cx);
+                        cx.listener(move |editor, _, window, cx| {
+                            if !disabled && editor.focus.is_focused(window) {
+                                editor
+                                    .accept_rendered_source_completion(id, &popup_id, revision, cx);
                             }
                             cx.stop_propagation();
                         }),
@@ -723,7 +745,7 @@ impl Editor {
                     .py_1()
                     .overflow_hidden()
                     .whitespace_nowrap()
-                    .when(Some(id) == selected, |row| {
+                    .when(selected, |row| {
                         row.bg(active).when_some(theme.view, |row, style| {
                             row.text_color(rgba(style.selected_completion.foreground.rgba32()))
                         })
@@ -733,7 +755,7 @@ impl Editor {
                         row.child(div().text_xs().child(detail))
                     });
                 let row = row.when_some(
-                    selected_bounds.as_ref().filter(|_| Some(id) == selected),
+                    selected_bounds.as_ref().filter(|_| selected),
                     |row, bounds| {
                         let bounds = Rc::clone(bounds);
                         // Measure the selected row without adding to the list layout.
@@ -745,19 +767,17 @@ impl Editor {
                     },
                 );
                 #[cfg(test)]
-                let row = row.children(super::one_dark_tests::overlay_text_probe(
-                    if Some(id) == selected {
-                        super::one_dark_tests::OverlayText::SelectedCompletion
-                    } else {
-                        super::one_dark_tests::OverlayText::Completion
-                    },
-                ));
+                let row = row.children(super::one_dark_tests::overlay_text_probe(if selected {
+                    super::one_dark_tests::OverlayText::SelectedCompletion
+                } else {
+                    super::one_dark_tests::OverlayText::Completion
+                }));
                 #[cfg(test)]
                 let row = super::one_dark_tests::panel_menu::probe(
                     row,
                     super::one_dark_tests::panel_menu::Role::CompletionOption {
                         label: label.clone(),
-                        selected: Some(id) == selected,
+                        selected,
                     },
                 );
                 row

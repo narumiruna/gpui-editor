@@ -7,7 +7,10 @@ use gpui_editor_codemirror::{
 };
 
 use super::{tests::activate_draft, *};
-use crate::editor::bind_keys;
+use crate::editor::{
+    bind_keys,
+    one_dark_tests::{OverlayText, capture_overlay_text, captured_overlay_text},
+};
 
 fn schema_extension(dialect: SqlDialect, schema: &SqlNamespace) -> Extension {
     NativeSqlSchemaExtension::new(
@@ -168,6 +171,159 @@ fn typed_qualified_sql_maps_the_quoted_range_and_undo_preserves_markdown(cx: &mu
         });
         cx.simulate_keystrokes("secondary-z");
         cx.update(|_, cx| assert_eq!(editor.read(cx).source(), typed));
+    }
+}
+
+#[gpui::test]
+fn refreshing_completion_keeps_rows_visible_without_accepting_pointer_or_keyboard_picks(
+    cx: &mut TestAppContext,
+) {
+    let draft = "前\r\n\r\n```sql\r\nselect acct.items.\"o\"\r\n```\r\n\r\n後";
+    let head = draft.find("\"o\"").unwrap() + 2;
+    let schema = SqlNamespace::Namespaces(vec![(
+        "acct.items".into(),
+        SqlNamespace::Completions(vec!["order number".into(), "organization".into()]),
+    )]);
+    for (width, height) in [(1040., 720.), (560., 360.)] {
+        let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(draft.into(), window, cx));
+        cx.simulate_resize(size(px(width), px(height)));
+        let clock = cx.update(|window, cx| {
+            bind_keys(cx);
+            editor.update(cx, |editor, cx| {
+                configure(
+                    editor,
+                    schema_extension(SqlDialect::StandardSql, &schema).append(),
+                    cx,
+                );
+                activate_draft(editor, head, window, cx);
+            });
+            cx.background_executor().clone()
+        });
+        capture_overlay_text();
+        cx.simulate_input("r");
+        assert!(captured_overlay_text().is_empty());
+        capture_overlay_text();
+        clock.advance_clock(Duration::from_millis(100));
+        cx.run_until_parked();
+        assert!(
+            captured_overlay_text()
+                .iter()
+                .any(|(role, _)| *role == OverlayText::SelectedCompletion)
+        );
+        let row = "source-completion: \"organization\"";
+        assert!(cx.debug_bounds(row).is_some());
+        let (id, popup_id, revision) = cx.update(|_, cx| {
+            let current = editor.read(cx).current_source_completion().unwrap();
+            let id = current
+                .session
+                .options()
+                .unwrap()
+                .into_iter()
+                .find(|option| option.item.label == "\"organization\"")
+                .unwrap()
+                .id;
+            (id, current.popup_id.clone(), current.revision)
+        });
+
+        capture_overlay_text();
+        cx.simulate_input("g");
+        let painted = captured_overlay_text();
+        assert!(
+            !painted.is_empty(),
+            "refresh did not paint retained candidates"
+        );
+        assert!(
+            painted
+                .iter()
+                .all(|(role, color)| *role == OverlayText::Completion && color.a < 1.0)
+        );
+        let typed = draft.replace("\"o\"", "\"org\"");
+        let bounds = cx
+            .debug_bounds(row)
+            .expect("refresh hid a retained candidate");
+        assert!(bounds.right() <= px(width) && bounds.bottom() <= px(height));
+        cx.simulate_click(bounds.center(), Modifiers::none());
+        cx.update(|_, cx| {
+            editor.update(cx, |editor, cx| {
+                let current = editor.current_source_completion().unwrap();
+                assert!(current.session.popup().unwrap().disabled);
+                // The stale ID still has a valid schema range. The host must reject it.
+                assert!(current.session.accept_pointer(id).unwrap().is_some());
+                assert!(!editor.accept_source_completion(Some(id), cx));
+                assert!(!editor.accept_source_completion(None, cx));
+                assert_eq!(editor.source(), typed);
+                assert_eq!(editor.cursor(), head + 2);
+            });
+        });
+        clock.advance_clock(Duration::from_millis(100));
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            editor.update(cx, |editor, cx| {
+                let current = editor.current_source_completion().unwrap();
+                assert_eq!(current.session.selected(), Some(id));
+                // The same ID is valid again, but not through a handler for the old draft.
+                assert!(!editor.accept_rendered_source_completion(id, &popup_id, revision, cx));
+                assert_eq!(editor.source(), typed);
+            });
+        });
+        let settled = cx.debug_bounds(row).unwrap();
+        cx.simulate_click(settled.center(), Modifiers::none());
+        cx.update(|_, cx| {
+            assert_eq!(
+                editor.read(cx).source(),
+                draft.replace("\"o\"", "\"organization\"")
+            );
+        });
+        cx.simulate_keystrokes("secondary-z");
+        cx.update(|_, cx| assert_eq!(editor.read(cx).source(), typed));
+    }
+}
+
+#[gpui::test]
+fn refreshing_completion_does_not_consume_enter_or_a_commit_character(cx: &mut TestAppContext) {
+    let draft = "```sql\nselect acct.items.\"o\"\n```";
+    let head = draft.find("\"o\"").unwrap() + 2;
+    let mut item = CompletionItem::new("organization");
+    item.commit_characters = Some(vec![';']);
+    let schema = SqlNamespace::Namespaces(vec![(
+        "acct.items".into(),
+        SqlNamespace::Completions(vec![item.into()]),
+    )]);
+    for (key, typed) in [("enter", "org\n  "), (";", "org;")] {
+        let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(draft.into(), window, cx));
+        let clock = cx.update(|window, cx| {
+            bind_keys(cx);
+            editor.update(cx, |editor, cx| {
+                configure(
+                    editor,
+                    schema_extension(SqlDialect::StandardSql, &schema).append(),
+                    cx,
+                );
+                activate_draft(editor, head, window, cx);
+            });
+            cx.background_executor().clone()
+        });
+        cx.simulate_input("r");
+        clock.advance_clock(Duration::from_millis(100));
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let current = editor.read(cx).current_source_completion().unwrap();
+            let option = current.session.selected_completion().unwrap().unwrap();
+            assert_eq!(option.item.commit_characters.as_deref(), Some(&[';'][..]));
+            assert!(current.session.commit(option.id, ';').unwrap().is_some());
+        });
+        cx.simulate_input("g");
+        cx.update(|_, cx| {
+            let current = editor.read(cx).current_source_completion().unwrap();
+            assert!(current.session.popup().unwrap().disabled);
+        });
+        cx.simulate_keystrokes(key);
+        cx.update(|_, cx| {
+            assert_eq!(
+                editor.read(cx).source(),
+                draft.replace("\"o\"", &format!("\"{typed}\""))
+            );
+        });
     }
 }
 
