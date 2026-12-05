@@ -2372,7 +2372,7 @@ impl Projection<'_> {
                         if let Some(preview) = &section.preview {
                             let block = BlockLayout::new(
                                 preview,
-                                &section.source,
+                                section,
                                 self.state,
                                 builder.theme,
                                 builder.window,

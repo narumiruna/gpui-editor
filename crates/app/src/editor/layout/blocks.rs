@@ -15,7 +15,7 @@ use gpui_editor_codemirror::{
 };
 
 use crate::{
-    document::{Alignment, BlockPreview},
+    document::{Alignment, BlockPreview, Section},
     editor::source_fence::pane_code_parser,
     theme::Theme,
 };
@@ -33,6 +33,7 @@ pub(in crate::editor) struct BlockLayout {
     line_height: Pixels,
     lines: Vec<(Point<Pixels>, ShapedLine)>,
     grid: Option<Grid>,
+    fence_body: Option<Range<usize>>,
 }
 
 struct Grid {
@@ -43,15 +44,20 @@ struct Grid {
 impl BlockLayout {
     pub(super) fn new(
         preview: &BlockPreview,
-        source: &Range<usize>,
+        section: &Section,
         state: &EditorState,
         theme: Theme,
         window: &Window,
     ) -> Self {
         match preview {
             BlockPreview::Code { body, language } => {
-                let parser = pane_code_parser(state, source, language.as_deref().unwrap_or(""));
-                Self::code(body, parser, state, theme, window)
+                let parser =
+                    pane_code_parser(state, &section.source, language.as_deref().unwrap_or(""));
+                let mut block = Self::code(body, parser, state, theme, window);
+                if section.content.start > section.source.start {
+                    block.fence_body = Some(section.content.clone());
+                }
+                block
             }
             BlockPreview::Table { alignments, rows } => {
                 Self::table(alignments, rows, theme, window)
@@ -133,7 +139,41 @@ impl BlockLayout {
             line_height: px(CODE_LINE_HEIGHT),
             lines,
             grid: None,
+            fence_body: None,
         }
+    }
+
+    pub(in crate::editor) fn code_hit(
+        &self,
+        source: &str,
+        position: Point<Pixels>,
+    ) -> Option<usize> {
+        let body = self.fence_body.as_ref()?;
+        if self.lines.is_empty() {
+            return Some(body.start);
+        }
+        let row = self
+            .lines
+            .partition_point(|(offset, _)| offset.y <= position.y)
+            .saturating_sub(1);
+        let (offset, line) = &self.lines[row];
+        let mut start = body.start;
+        for raw in source[body.clone()].split_inclusive('\n').take(row) {
+            start += raw.len();
+        }
+        let raw = source[start..body.end].split('\n').next()?;
+        let raw = raw.strip_suffix('\r').unwrap_or(raw);
+        // CommonMark can remove structural indentation from preview lines.
+        let Some(indent) = raw.strip_suffix(line.text.as_ref()) else {
+            return Some(start);
+        };
+        let x = position.x - offset.x;
+        let index = if x <= px(0.) {
+            0
+        } else {
+            line.closest_index_for_x(x)
+        };
+        Some(start + indent.len() + index)
     }
 
     fn table(
@@ -199,6 +239,7 @@ impl BlockLayout {
                 columns,
                 rows: rows.len(),
             }),
+            fence_body: None,
         }
     }
 

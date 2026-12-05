@@ -24,14 +24,16 @@ enum Command {
     NewNote,
     Save,
     ToggleSidebar,
+    ToggleScrollbar,
 }
 
 impl Command {
-    const ALL: [Self; 4] = [
+    const ALL: [Self; 5] = [
         Self::OpenFolder,
         Self::NewNote,
         Self::Save,
         Self::ToggleSidebar,
+        Self::ToggleScrollbar,
     ];
 
     fn label(self) -> &'static str {
@@ -40,6 +42,7 @@ impl Command {
             Self::NewNote => "New note",
             Self::Save => "Save",
             Self::ToggleSidebar => "Toggle Sidebar",
+            Self::ToggleScrollbar => "Toggle Scrollbar",
         }
     }
 
@@ -49,6 +52,7 @@ impl Command {
             Self::NewNote => "palette-new-note",
             Self::Save => "palette-save",
             Self::ToggleSidebar => "palette-toggle-sidebar",
+            Self::ToggleScrollbar => "palette-toggle-scrollbar",
         }
     }
 
@@ -58,13 +62,18 @@ impl Command {
             Self::NewNote => &NewDocument,
             Self::Save => &SaveDocument,
             Self::ToggleSidebar => &ToggleSidebar,
+            Self::ToggleScrollbar => return None,
         };
         let binding = window.highest_precedence_binding_for_action(action)?;
         Some(shortcut_label(binding.keystrokes().first()?.inner()))
     }
 
     fn enabled(self, shell: &Shell) -> bool {
-        self != Self::Save || shell.current().is_some()
+        match self {
+            Self::Save => shell.current().is_some(),
+            Self::ToggleScrollbar => !shell.appearance.saving,
+            _ => true,
+        }
     }
 }
 
@@ -196,6 +205,7 @@ impl Shell {
             Command::NewNote => self.start(Intent::New, window, cx),
             Command::Save => self.start(Intent::Save, window, cx),
             Command::ToggleSidebar => self.toggle_sidebar(window, cx),
+            Command::ToggleScrollbar => self.toggle_scrollbar(cx),
         }
     }
 

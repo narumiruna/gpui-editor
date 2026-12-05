@@ -14,6 +14,7 @@ use crate::{
     workspace::{DocumentFile, SearchLocation, Workspace},
 };
 
+mod appearance;
 pub(crate) mod developer;
 mod editor_pane;
 mod hotkeys;
@@ -36,6 +37,7 @@ mod tabs;
 mod tests;
 mod window_chrome;
 
+use appearance::Appearance;
 use developer::{Developer, TextField};
 use hotkeys::Hotkeys;
 use palette::Palette;
@@ -71,6 +73,7 @@ pub fn run_from_path(path: &Path) -> std::io::Result<()> {
 
 fn launch(initial: Option<InitialWorkspace>) {
     let hotkeys = Hotkeys::load(state_file::path("hotkeys.json"));
+    let appearance = Appearance::load(state_file::path("appearance.json"));
     let app = Application::new().with_assets(editor::ToolbarAssets);
     app.run(move |cx| {
         #[cfg(target_os = "macos")]
@@ -92,6 +95,7 @@ fn launch(initial: Option<InitialWorkspace>) {
                 cx.new(|cx| {
                     let mut shell = Shell::new(window, cx);
                     shell.hotkeys = hotkeys;
+                    shell.appearance = appearance;
                     shell
                 })
             },
@@ -209,6 +213,7 @@ struct Shell {
     _activation: Subscription,
     _hotkey_capture: Subscription,
     hotkeys: Hotkeys,
+    appearance: Appearance,
     session_path: Option<PathBuf>,
     restoring: bool,
     active: Option<ActiveOperation>,
@@ -267,6 +272,7 @@ impl Shell {
             _activation: activation,
             _hotkey_capture: hotkey_capture,
             hotkeys: Hotkeys::default(),
+            appearance: Appearance::default(),
             session_path: None,
             restoring: false,
             active: None,
@@ -319,6 +325,7 @@ impl Shell {
                 cx,
             );
             editor.set_path(file.as_ref().map(|file| file.path().to_owned()), workspace);
+            editor.set_scrollbar_visible(self.appearance.show_scrollbar, cx);
             editor
         });
         let events = cx.subscribe_in(
