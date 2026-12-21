@@ -2347,7 +2347,7 @@ dependencies = [
  "mathra",
  "mmdflux",
  "resvg 0.51.0",
- "roxmltree 0.20.0",
+ "roxmltree 0.21.3",
  "tempfile",
  "ureq",
  "url",
