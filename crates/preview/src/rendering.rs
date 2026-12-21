@@ -167,11 +167,13 @@ fn rasterize_svg(svg: &str, scale: f32, with_labels: bool) -> Result<Raster, Str
     if svg.len() > MAX_SVG_BYTES {
         return Err("Generated SVG exceeds the size limit".into());
     }
-    let xml = roxmltree::Document::parse_with_options(
+    // Enforce our DTD and node limits before usvg parses with its own roxmltree version.
+    roxmltree::Document::parse_with_options(
         svg,
         roxmltree::ParsingOptions {
             allow_dtd: false,
             nodes_limit: 32_768,
+            ..Default::default()
         },
     )
     .map_err(|error| format!("SVG: {error}"))?;
@@ -189,7 +191,7 @@ fn rasterize_svg(svg: &str, scale: f32, with_labels: bool) -> Result<Raster, Str
     if with_labels {
         options.fontdb = system_fonts();
     }
-    let tree = usvg::Tree::from_xmltree(&xml, &options).map_err(|err| format!("SVG: {err}"))?;
+    let tree = usvg::Tree::from_str(svg, &options).map_err(|err| format!("SVG: {err}"))?;
     let width = pixel_extent(tree.size().width(), scale)?;
     let height = pixel_extent(tree.size().height(), scale)?;
     if width * height > MAX_PIXELS {
