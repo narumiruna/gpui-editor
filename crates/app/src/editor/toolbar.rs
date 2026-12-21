@@ -402,7 +402,12 @@ mod tests {
                 drawings.insert(data.clone()),
                 "duplicate icon drawing: {name}"
             );
-            let svg = usvg::Tree::from_data(&data, &usvg::Options::default()).unwrap();
+            let svg = usvg::Tree::from_data(
+                &data,
+                &usvg::Options::default(),
+                &usvg::Resolvers::default(),
+            )
+            .unwrap();
             let mut pixels = Pixmap::new(24, 24).unwrap();
             render(&svg, Transform::identity(), &mut pixels.as_mut());
             assert!(

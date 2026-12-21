@@ -172,24 +172,30 @@ fn rasterize_svg(svg: &str, scale: f32, with_labels: bool) -> Result<Raster, Str
         roxmltree::ParsingOptions {
             allow_dtd: false,
             nodes_limit: 32_768,
+            ..Default::default()
         },
     )
     .map_err(|error| format!("SVG: {error}"))?;
     // resvg paints SVG on the CPU: no browser, scripts, or CSS resource loading.
     // Deny all image references. resources_dir: None alone does not block files.
-    let mut options = usvg::Options {
+    let options = usvg::Options {
         resources_dir: None,
-        image_href_resolver: usvg::ImageHrefResolver {
-            resolve_data: Box::new(|_, _, _| None),
-            resolve_string: Box::new(|_, _| None),
-        },
         font_size: 18.0,
         ..usvg::Options::default()
     };
+    let fonts = usvg::FontdbResolver::new(system_fonts);
+    let mut resolvers = usvg::Resolvers {
+        image_href: usvg::ImageHrefResolver {
+            resolve_data: Box::new(|_, _, _, _| None),
+            resolve_string: Box::new(|_, _, _| None),
+        },
+        ..Default::default()
+    };
     if with_labels {
-        options.fontdb = system_fonts();
+        resolvers.font = &fonts;
     }
-    let tree = usvg::Tree::from_xmltree(&xml, &options).map_err(|err| format!("SVG: {err}"))?;
+    let tree = usvg::Tree::from_xmltree(&xml, &options, &resolvers)
+        .map_err(|err| format!("SVG: {err}"))?;
     let width = pixel_extent(tree.size().width(), scale)?;
     let height = pixel_extent(tree.size().height(), scale)?;
     if width * height > MAX_PIXELS {
