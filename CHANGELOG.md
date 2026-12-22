@@ -1,3 +1,9 @@
+## 0.4.5
+
+### Patch Changes
+
+- Keep SVG previews working after the XML and rendering dependency update.
+
 ## 0.4.4
 
 ### Patch Changes
